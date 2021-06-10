@@ -41,11 +41,16 @@ Preferences preferences;
 
 ADXL345 accelSensor(ADXL345_STD);
 
+SemaphoreHandle_t xMutex_semaphore;
+
+TaskHandle_t xServerMode_Handle, xClientMode_Handle, xSaveStateGpio_Handle, xSensorReadings_Handle;
 
 static hw_timer_t* timer = NULL;
 static double t_seconds;
 static int16_t rssi;
 std::string auth_address;
+
+
 
 struct IgnitionDigits
 {
@@ -82,15 +87,20 @@ struct Accelerometer
 
 
 static void notifyCallback(BLERemoteCharacteristic* pBLERemoteCharacteristic, uint8_t* pData, size_t length, bool isNotify);
-void ServerMode(void);
-void ClientMode(void);
-void Scannner(void);
-void SaveStateModes(void);
-void SaveStateGpio(void);
+void ServerMode(void* pvParameters);
+void ClientMode(void* pvParameters);
+void Scannner(void* pvParameters);
+void SaveStateModes(void* pvParameters);
+void SaveStateGpio(void* pvParameters);
 
 void setup() {
   Serial.begin(115200);
-  timer = timerBegin(0, 80, true);
+  xMutex_semaphore = xSemaphoreCreateMutex();
+  if(xMutex_semaphore == NULL){
+    Serial.printf("Mutex não criado!\nReiniciando dispositivo..!");
+    vTaskDelay(pdMS_TO_TICKS(100));
+    ESP.restart();
+  }
 
 }
 
@@ -106,7 +116,7 @@ static void notifyCallback(BLERemoteCharacteristic* pBLERemoteCharacteristic, ui
     Serial.print("data: ");
     Serial.println((char*)pData);
 }
-class ServerModeCallbacks:   public BLEServerCallbacks{
+class ServerModeCallbacks: public BLEServerCallbacks{
     void onConnect(BLEServer* pServer) {
       Serial.println("..Connected");
       pAdvertising->stop();
@@ -116,7 +126,7 @@ class ServerModeCallbacks:   public BLEServerCallbacks{
       Serial.println("Disconnected..");      
     }
 };
-class ClientModeCallbacks:   public BLEClientCallbacks{
+class ClientModeCallbacks: public BLEClientCallbacks{
   void onConnect(BLEClient* pclient) {
   }
 
@@ -124,7 +134,7 @@ class ClientModeCallbacks:   public BLEClientCallbacks{
     
   }
 };
-class AlarmCallbacks:       public BLECharacteristicCallbacks{
+class AlarmCallbacks: public BLECharacteristicCallbacks{
   void onRead(BLECharacteristic* pCharacteristic){
 
   }
@@ -135,7 +145,7 @@ class AlarmCallbacks:       public BLECharacteristicCallbacks{
   }  
 
 };
-class BlinkCallbacks:       public BLECharacteristicCallbacks{
+class BlinkCallbacks: public BLECharacteristicCallbacks{
   void onRead(BLECharacteristic* pCharacteristic){
     
   }
@@ -147,7 +157,7 @@ class BlinkCallbacks:       public BLECharacteristicCallbacks{
   }
 
 };
-class MoveSensorCallbacks:  public BLECharacteristicCallbacks{
+class MoveSensorCallbacks: public BLECharacteristicCallbacks{
   void onRead(BLECharacteristic* pCharacteristic){
 
   }
@@ -171,7 +181,7 @@ class AssaultModeCallbacks: public BLECharacteristicCallbacks{
   }
 
 };
-class SirenCallbacks:       public BLECharacteristicCallbacks{
+class SirenCallbacks: public BLECharacteristicCallbacks{
   void onRead(BLECharacteristic* pCharacteristic){
 
   }
@@ -184,7 +194,7 @@ class SirenCallbacks:       public BLECharacteristicCallbacks{
 
 };
 
-void ServerMode(void){
+void ServerMode(void* pvParameters){
 
   BLEDevice::init("ESP32-Server");
   pServer = BLEDevice::createServer();
@@ -233,7 +243,7 @@ void ServerMode(void){
   pAdvertising->start();
 }
 
-void ClientMode(void){
+void ClientMode(void* pvParameters){
   pClient = BLEDevice::createClient();
   pClient->setClientCallbacks(new ClientModeCallbacks());
   pClient->connect(pRemoteServer);
@@ -253,7 +263,7 @@ void ClientMode(void){
   }
 }
 
-void Scanner(void){
+void Scanner(void* pvParameters){
   pScan->clearResults();
   Serial.println("Escaneando..");
   //pScan = BLEDevice::getScan();
@@ -265,7 +275,7 @@ void Scanner(void){
   Serial.println("Scan terminado..");
 }
 
-void DevicesFound(void){
+void DevicesFound(void* pvParameters){
   
   for(int i=0; i<pScan->getResults().getCount(); i++){
     //deviceFound = pScanResults.getDevice(i);
@@ -278,7 +288,7 @@ void DevicesFound(void){
   }
 }
 
-void SaveStateModes(void){
+void SaveStateModes(void* pvParameters){
   preferences.begin("modes-state", false);
   preferences.putBool("alarm", modes.alarm);
   preferences.putBool("blink", modes.blink);
@@ -288,7 +298,7 @@ void SaveStateModes(void){
   preferences.end();
 }
 
-void SaveStateGpio(void){
+void SaveStateGpio(void* pvParameters){
   preferences.begin("gpio-state");
   preferences.putBool("leftBlink", gpio.leftBlink);
   preferences.putBool("rigtBlink", gpio.rightBlink);
@@ -297,7 +307,7 @@ void SaveStateGpio(void){
   preferences.end();
 }
 
-void SaveAccelState(void){
+void SaveAccelState(void* pvParameters){
 
   preferences.begin("accel-states", false);
   preferences.putFloat("X_axis", alarmOn.x_axis);
@@ -307,28 +317,30 @@ void SaveAccelState(void){
 
 }
 
-void SaveIgnDigits(void){
+void SaveIgnDigits(void* pvParameters){
   preferences.begin("ign-psw", false);
   preferences.putFloat("first-digit", ignDigit.first);
   preferences.putFloat("second-digit", ignDigit.second);
   preferences.end();
 }
 
-void SensorReading(void){
+void SensorReading(void* pvParameters){
 
   alarmOff.x_axis = accelSensor.getX();
   alarmOff.y_axis = accelSensor.getY();
   alarmOff.z_axis = accelSensor.getZ();
 
+  xSemaphoreTake(xMutex_semaphore, portMAX_DELAY)
   if(!modes.alarm){
     alarmOn.x_axis = alarmOff.x_axis;
     alarmOn.y_axis = alarmOff.y_axis;
     alarmOn.z_axis = alarmOff.z_axis;
   }
-
+  xSemaphoreGive(xMutex_semaphore);
+  vTaskDelete(NULL);
 }
 
-void AlarmTrigger(){
+void AlarmTrigger(void* pvParameters){
  
   rssi = pRemoteServer->getRSSI();
 
@@ -340,17 +352,10 @@ void AlarmTrigger(){
       (modes.alarm && (x_diff>ACCEL_TOLERANCE_MARGIN || y_diff>ACCEL_TOLERANCE_MARGIN || z_diff>ACCEL_TOLERANCE_MARGIN)) ||
       (digitalRead(IGNITION_GPIO_PIN) && rssi < RSSI_MAX_VALUE)){
 
-      /* code */
+      /**
+       * Sirene: ON
+       * Ignição: OFF
+      */
   }
   
-}
-
-void IgnitionPswdCheck(void){  
- 
-}
-
-void IgnDigitCount(void){
-
-  ignInterrupCount++;
-
 }
