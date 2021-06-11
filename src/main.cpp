@@ -3,7 +3,8 @@
 #include <Preferences.h>
 #include <BLEServer.h>
 #include <Wire.h>
-#include "ADXL345.h"
+#include <Adafruit_Sensor.h>
+#include <Adafruit_ADXL345_U.h>
 
 #define UUID_ALARM_SERVICE "c1715fe1-c403-4b5f-aa02-63358a2a8a3d"
 #define UUID_ALARM_CHARACTERISITC "2e67193e-14a3-4fe4-9c84-1cb5a7290987"
@@ -17,7 +18,9 @@
 
 #define RSSI_MAX_VALUE 100
 #define IGNITION_GPIO_PIN 2
+#define ACCEL_ID 12345
 #define ACCEL_TOLERANCE_MARGIN 5
+
 
 BLEUUID SERVICE_BUTTON(UUID_ITAG_SERVICE_BUTTON);
 BLEUUID CHARACTERISTIC_BUTTON(UUID_MOVE_SENSOR_CHARACTERISITC);
@@ -39,17 +42,20 @@ static BLEAdvertising* pAdvertising;
 
 Preferences preferences;
 
-ADXL345 accelSensor(ADXL345_STD);
+Adafruit_ADXL345_Unified accelSensor = Adafruit_ADXL345_Unified(ACCEL_ID);
 
 SemaphoreHandle_t xMutex_semaphore;
 
-TaskHandle_t xServerMode_Handle, xClientMode_Handle, xSaveStateGpio_Handle, xSensorReadings_Handle;
+TaskHandle_t xServerMode_Handle, 
+             xClientMode_Handle,
+             xScanner_Handle, 
+             xSaveStateGpio_Handle, 
+             xSensorReadings_Handle;
 
-static hw_timer_t* timer = NULL;
-static double t_seconds;
+//static hw_timer_t* timer = NULL;
+//static double t_seconds;
 static int16_t rssi;
 std::string auth_address;
-
 
 
 struct IgnitionDigits
@@ -57,7 +63,6 @@ struct IgnitionDigits
   static unsigned int first, second;
 
 }ignDigit;
-
 
 struct Modes
 {
@@ -84,14 +89,32 @@ struct Accelerometer
 
 }alarmOn, alarmOff;
 
-
-
 static void notifyCallback(BLERemoteCharacteristic* pBLERemoteCharacteristic, uint8_t* pData, size_t length, bool isNotify);
-void ServerMode(void* pvParameters);
-void ClientMode(void* pvParameters);
-void Scannner(void* pvParameters);
-void SaveStateModes(void* pvParameters);
-void SaveStateGpio(void* pvParameters);
+void vServerMode(void* pvParameters);
+void vClientMode(void* pvParameters);
+void vScannner(void* pvParameters);
+void vSaveStateModes(void* pvParameters);
+void vSaveStateGpio(void* pvParameters);
+void vSaveAccelState(void* pvParameters);
+void vSaveIgnDigits(void* pvParameters);
+void vSetUpSensor(void);
+
+
+void vMainTask(void* pvParameters){
+
+  xTaskCreate(vServerMode, "vServerMode", 2048, NULL, 10, &xServerMode_Handle);
+  vTaskSuspend(xServerMode_Handle);
+  xTaskCreate(vClientMode, "vClientMode", 2048, NULL, 10, &xClientMode_Handle);
+  vTaskSuspend(xClientMode_Handle);
+  xTaskCreate(vScannner, "vScanner", 2048, NULL, 10, &xScanner_Handle);
+  vTaskSuspend(xScanner_Handle);
+
+  while(true){
+    
+
+  }
+}
+
 
 void setup() {
   Serial.begin(115200);
@@ -101,7 +124,7 @@ void setup() {
     vTaskDelay(pdMS_TO_TICKS(100));
     ESP.restart();
   }
-
+  SetUpSensor();
 }
 
 void loop() {
@@ -244,6 +267,7 @@ void ServerMode(void* pvParameters){
 }
 
 void ClientMode(void* pvParameters){
+
   pClient = BLEDevice::createClient();
   pClient->setClientCallbacks(new ClientModeCallbacks());
   pClient->connect(pRemoteServer);
@@ -258,7 +282,9 @@ void ClientMode(void* pvParameters){
     if(pRemoteCharacteristic != nullptr){
       if(pRemoteCharacteristic->canNotify())
         pRemoteCharacteristic->registerForNotify(notifyCallback);
-        Serial.println("Botão iTag habilitado.");
+        Serial.println("iTag buttun detected");
+    }else{
+      Serial.println("Presence mode only");
     }
   }
 }
@@ -275,7 +301,7 @@ void Scanner(void* pvParameters){
   Serial.println("Scan terminado..");
 }
 
-void DevicesFound(void* pvParameters){
+void vDevicesFound(void* pvParameters){
   
   for(int i=0; i<pScan->getResults().getCount(); i++){
     //deviceFound = pScanResults.getDevice(i);
@@ -288,7 +314,7 @@ void DevicesFound(void* pvParameters){
   }
 }
 
-void SaveStateModes(void* pvParameters){
+void vSaveStateModes(void* pvParameters){
   preferences.begin("modes-state", false);
   preferences.putBool("alarm", modes.alarm);
   preferences.putBool("blink", modes.blink);
@@ -298,7 +324,7 @@ void SaveStateModes(void* pvParameters){
   preferences.end();
 }
 
-void SaveStateGpio(void* pvParameters){
+void vSaveStateGpio(void* pvParameters){
   preferences.begin("gpio-state");
   preferences.putBool("leftBlink", gpio.leftBlink);
   preferences.putBool("rigtBlink", gpio.rightBlink);
@@ -307,7 +333,7 @@ void SaveStateGpio(void* pvParameters){
   preferences.end();
 }
 
-void SaveAccelState(void* pvParameters){
+void vSaveAccelState(void* pvParameters){
 
   preferences.begin("accel-states", false);
   preferences.putFloat("X_axis", alarmOn.x_axis);
@@ -317,14 +343,27 @@ void SaveAccelState(void* pvParameters){
 
 }
 
-void SaveIgnDigits(void* pvParameters){
+void vSaveIgnDigits(void* pvParameters){
   preferences.begin("ign-psw", false);
   preferences.putFloat("first-digit", ignDigit.first);
   preferences.putFloat("second-digit", ignDigit.second);
   preferences.end();
 }
 
-void SensorReading(void* pvParameters){
+void SetUpSensor(void){
+
+  if(!accelSensor.begin())
+  {
+   
+    Serial.println("ADXL345 not detected ... Check your wiring!");
+    delay(1000);
+    ESP.restart();
+  }
+  accelSensor.setRange(ADXL345_RANGE_16_G);
+  accelSensor.setDataRate(ADXL345_DATARATE_100_HZ);
+}
+
+void vSensorReading(void* pvParameters){
 
   alarmOff.x_axis = accelSensor.getX();
   alarmOff.y_axis = accelSensor.getY();
@@ -340,7 +379,7 @@ void SensorReading(void* pvParameters){
   vTaskDelete(NULL);
 }
 
-void AlarmTrigger(void* pvParameters){
+void vAlarmTrigger(void* pvParameters){
  
   rssi = pRemoteServer->getRSSI();
 
