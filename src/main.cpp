@@ -1,10 +1,8 @@
 #include <Arduino.h>
+
+#include <FreeRTOS.h>
 #include <BLEDevice.h>
 #include <Preferences.h>
-#include <BLEServer.h>
-#include <Wire.h>
-#include <Adafruit_Sensor.h>
-#include <Adafruit_ADXL345_U.h>
 
 #define UUID_ALARM_SERVICE "c1715fe1-c403-4b5f-aa02-63358a2a8a3d"
 #define UUID_ALARM_CHARACTERISITC "2e67193e-14a3-4fe4-9c84-1cb5a7290987"
@@ -16,115 +14,46 @@
 #define UUID_ITAG_SERVICE_BUTTON "0000ffe0-0000-1000-8000-00805f9b34fb"
 #define UUID_ITAG_CHARACTERISTIC_BUTTON "0000ffe1-0000-1000-8000-00805f9b34fb"
 
-#define RSSI_MAX_VALUE 100
-#define IGNITION_GPIO_PIN 2
-#define ACCEL_ID 12345
-#define ACCEL_TOLERANCE_MARGIN 5
-
-
-BLEUUID SERVICE_BUTTON(UUID_ITAG_SERVICE_BUTTON);
-BLEUUID CHARACTERISTIC_BUTTON(UUID_MOVE_SENSOR_CHARACTERISITC);
-
 static BLEScan* pScan;
-static BLEScanResults* pScanResults;
+static BLEScanResults pScanResults;
 static BLEClient* pClient;
 static BLEServer* pServer;
 static BLEService* pAlarmService;
-static BLECharacteristic* pAlarmCharacteristic;
-static BLECharacteristic* pBlinkCharacteristic;
-static BLECharacteristic* pMoveSensorCharacteristic;
-static BLECharacteristic* pAssaultModeCharacteristic;
-static BLECharacteristic* pSirenCharacteristic;
+static BLECharacteristic* pAlarmCharacteristic,
+                        * pBlinkCharacteristic,
+                        * pMoveSensorCharacteristic,
+                        * pAssaultModeCharacteristic,
+                        * pSirenCharacteristic;
 static BLEAdvertisedDevice* pRemoteServer;
 static BLERemoteService* pRemoteService;
 static BLERemoteCharacteristic* pRemoteCharacteristic;
 static BLEAdvertising* pAdvertising;
 
-Preferences preferences;
 
-Adafruit_ADXL345_Unified accelSensor = Adafruit_ADXL345_Unified(ACCEL_ID);
-
-SemaphoreHandle_t xMutex_semaphore;
-
-TaskHandle_t xServerMode_Handle, 
-             xClientMode_Handle,
-             xScanner_Handle, 
-             xSaveStateGpio_Handle, 
-             xSensorReadings_Handle;
-
-//static hw_timer_t* timer = NULL;
-//static double t_seconds;
-static int16_t rssi;
-std::string auth_address;
+const char* auth_address = "fc:58:fa:b7:71:5f";
 
 
-struct IgnitionDigits
-{
-  static unsigned int first, second;
+TaskHandle_t xClientMode_Handle;
+TaskHandle_t xServerMode_Handle;
+TaskHandle_t xScanner_Handle;
+TaskHandle_t xDeviceFound_Handle;
 
-}ignDigit;
+TaskHandle_t xTask1_Handle;
+TaskHandle_t xTask2_Handle;
+TaskHandle_t xTask3_Handle;
 
-struct Modes
-{
-  static boolean alarm,
-                blink,
-                moveSensor,
-                assaultMode,
-                siren;
-}modes;
-
-struct Gpio
-{
- static boolean leftBlink,
-                rightBlink,
-                siren,
-                ignBlock;
-}gpio;
-
-struct Accelerometer
-{
-  static float x_axis,
-               y_axis,
-               z_axis;
-
-}alarmOn, alarmOff;
-
-static void notifyCallback(BLERemoteCharacteristic* pBLERemoteCharacteristic, uint8_t* pData, size_t length, bool isNotify);
-void vServerMode(void* pvParameters);
+//void vMainTask(void* pvParameters);
 void vClientMode(void* pvParameters);
-void vScannner(void* pvParameters);
-void vSaveStateModes(void* pvParameters);
-void vSaveStateGpio(void* pvParameters);
-void vSaveAccelState(void* pvParameters);
-void vSaveIgnDigits(void* pvParameters);
-void vSetUpSensor(void);
-
-
-void vMainTask(void* pvParameters){
-
-  xTaskCreate(vServerMode, "vServerMode", 2048, NULL, 10, &xServerMode_Handle);
-  vTaskSuspend(xServerMode_Handle);
-  xTaskCreate(vClientMode, "vClientMode", 2048, NULL, 10, &xClientMode_Handle);
-  vTaskSuspend(xClientMode_Handle);
-  xTaskCreate(vScannner, "vScanner", 2048, NULL, 10, &xScanner_Handle);
-  vTaskSuspend(xScanner_Handle);
-
-  while(true){
-    
-
-  }
-}
-
+void vServerMode(void* pvParameters);
+void Scanner(void);
+bool DeviceFound(void);
 
 void setup() {
   Serial.begin(115200);
-  xMutex_semaphore = xSemaphoreCreateMutex();
-  if(xMutex_semaphore == NULL){
-    Serial.printf("Mutex não criado!\nReiniciando dispositivo..!");
-    vTaskDelay(pdMS_TO_TICKS(100));
-    ESP.restart();
-  }
-  SetUpSensor();
+  Scanner();
+  //xTaskCreatePinnedToCore(vMainTask, "vMainTask", 4096, NULL, 10, NULL, 0);
+  xTaskCreatePinnedToCore(vClientMode, "vClientMode", 4096, NULL, 10, NULL, 0);
+  xTaskCreatePinnedToCore(vServerMode, "vServerMode", 4096, NULL, 10, NULL, 1);
 }
 
 void loop() {
@@ -132,29 +61,37 @@ void loop() {
 }
 
 static void notifyCallback(BLERemoteCharacteristic* pBLERemoteCharacteristic, uint8_t* pData, size_t length, bool isNotify) {
+    /***
     Serial.print("Notify callback for characteristic ");
     Serial.print(pBLERemoteCharacteristic->getUUID().toString().c_str());
     Serial.print(" of data length ");
     Serial.println(length);
     Serial.print("data: ");
     Serial.println((char*)pData);
+    */
+   Serial.println("iTag button pressed");
 }
-class ServerModeCallbacks: public BLEServerCallbacks{
-    void onConnect(BLEServer* pServer) {
-      Serial.println("..Connected");
-      pAdvertising->stop();
-    }
 
-    void onDisconnect(BLEServer* pServer) {
-      Serial.println("Disconnected..");      
-    }
-};
-class ClientModeCallbacks: public BLEClientCallbacks{
-  void onConnect(BLEClient* pclient) {
+class ServerModeCallbacks: public BLEServerCallbacks{
+  
+  void onConnect(BLEServer* pServer) {
+    Serial.println("Server Mode: Connected");
+    //pAdvertising->stop();
   }
 
+  void onDisconnect(BLEServer* pServer) {
+    Serial.println("Server Mode: Disconnected");      
+  }
+  
+};
+
+class ClientModeCallbacks: public BLEClientCallbacks{
+  void onConnect(BLEClient* pclient) {
+    Serial.println("Client Mode: Connected");
+
+  }
   void onDisconnect(BLEClient* pclient) {
-    
+    Serial.println("Client Mode: Connected");
   }
 };
 class AlarmCallbacks: public BLECharacteristicCallbacks{
@@ -217,16 +154,54 @@ class SirenCallbacks: public BLECharacteristicCallbacks{
 
 };
 
-void ServerMode(void* pvParameters){
+/***
+void vMainTask(void *pvParameters){
+  xTaskCreate(vServerMode, "vServerMode", 4096, NULL, 1, &xServerMode_Handle);
+  vTaskSuspend(xServerMode_Handle);
+  xTaskCreate(vServerMode, "vServerMode", 4096, NULL, 1, &xClientMode_Handle);
+  vTaskSuspend(xClientMode_Handle);
+  
+}
+*/
 
-  BLEDevice::init("ESP32-Server");
+void vClientMode(void *pvParameters){
+
+  while(true){
+
+    if(DeviceFound()){
+      pClient = BLEDevice::createClient();
+      pClient->setClientCallbacks(new ClientModeCallbacks());
+      pClient->connect(pRemoteServer);
+      Serial.println("Client Mode: ON");
+      Serial.printf("Conectado ao: %s  endereço: %s  RSSI: %d\n", pRemoteServer->getName().c_str(),
+                                                                  pRemoteServer->getAddress().toString().c_str(),
+                                                                  pRemoteServer->getRSSI());
+      pRemoteService = pClient->getService(UUID_ITAG_SERVICE_BUTTON);
+      pRemoteCharacteristic = pRemoteService->getCharacteristic(UUID_ITAG_CHARACTERISTIC_BUTTON);
+
+      if(pRemoteService != nullptr){
+        if(pRemoteCharacteristic != nullptr){
+          if(pRemoteCharacteristic->canNotify())
+            pRemoteCharacteristic->registerForNotify(notifyCallback);
+            Serial.println("iTag buttun detected");
+        }else{
+          Serial.println("Presence mode only");
+        }
+      }
+    }else{
+      Scanner();
+      vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    vTaskDelay(pdMS_TO_TICKS(1));
+  }
+
+}
+
+void vServerMode(void *pvParameters){
+
+  BLEDevice::init("ESP-Server");
   pServer = BLEDevice::createServer();
-  pServer->setCallbacks(new ServerModeCallbacks());
   pAlarmService = pServer->createService(UUID_ALARM_SERVICE);
-  pAlarmCharacteristic = pAlarmService->createCharacteristic(UUID_ALARM_CHARACTERISITC,
-                                                            BLECharacteristic::PROPERTY_READ |
-                                                            BLECharacteristic::PROPERTY_WRITE
-                                                            );
   pBlinkCharacteristic = pAlarmService->createCharacteristic(UUID_BLINK_CHARACTERISITC,
                                                             BLECharacteristic::PROPERTY_READ |
                                                             BLECharacteristic::PROPERTY_WRITE
@@ -235,6 +210,10 @@ void ServerMode(void* pvParameters){
                                                             BLECharacteristic::PROPERTY_READ |
                                                             BLECharacteristic::PROPERTY_WRITE
                                                             );
+  pMoveSensorCharacteristic = pAlarmService->createCharacteristic(UUID_MOVE_SENSOR_CHARACTERISITC,
+                                                              BLECharacteristic::PROPERTY_READ |
+                                                              BLECharacteristic::PROPERTY_WRITE
+                                                              );
   pAssaultModeCharacteristic = pAlarmService->createCharacteristic(UUID_ASSAULT_MODE_CHARACTERISITC,
                                                             BLECharacteristic::PROPERTY_READ |
                                                             BLECharacteristic::PROPERTY_WRITE
@@ -243,53 +222,25 @@ void ServerMode(void* pvParameters){
                                                             BLECharacteristic::PROPERTY_READ |
                                                             BLECharacteristic::PROPERTY_WRITE
                                                             );
+
   pAlarmCharacteristic->setCallbacks(new AlarmCallbacks());
   pBlinkCharacteristic->setCallbacks(new BlinkCallbacks());
   pMoveSensorCharacteristic->setCallbacks(new MoveSensorCallbacks());
   pAssaultModeCharacteristic->setCallbacks(new AssaultModeCallbacks());
   pSirenCharacteristic->setCallbacks(new SirenCallbacks());
-  /***
-  pAlarmCharacteristic->setValue("");
-  pBlinkCharacteristic->setValue("");
-  pMoveSensorCharacteristic->setValue("");
-  pAssaultModeCharacteristic->setValue("");
-  pSirenCharacteristic->setValue("");
-  */
+
   pAlarmService->start();
 
-  //pAdvertising = BLEDevice::getAdvertising();
   pAdvertising = pServer->getAdvertising();
   pAdvertising->addServiceUUID(UUID_ALARM_SERVICE);
   pAdvertising->setScanResponse(true);
-  //pAdvertising->setMinPreferred(0x06);  // functions that help with iPhone connections issue
-  //pAdvertising->setMinPreferred(0x12);  
+  pAdvertising->setMinPreferred(0x06);  // functions that help with iPhone connections issue
+  pAdvertising->setMinPreferred(0x12);  
   pAdvertising->start();
+
 }
 
-void ClientMode(void* pvParameters){
-
-  pClient = BLEDevice::createClient();
-  pClient->setClientCallbacks(new ClientModeCallbacks());
-  pClient->connect(pRemoteServer);
-  Serial.println("Client Mode: ON");
-  Serial.printf("Conectado ao: %s  endereço: %s  RSSI: %d\n", pRemoteServer->getName().c_str(),
-                                                            pRemoteServer->getAddress().toString().c_str(),
-                                                            pRemoteServer->getRSSI());
-  pRemoteService = pClient->getService(SERVICE_BUTTON);
-  pRemoteCharacteristic = pRemoteService->getCharacteristic(CHARACTERISTIC_BUTTON);
-
-  if(pRemoteService != nullptr){
-    if(pRemoteCharacteristic != nullptr){
-      if(pRemoteCharacteristic->canNotify())
-        pRemoteCharacteristic->registerForNotify(notifyCallback);
-        Serial.println("iTag buttun detected");
-    }else{
-      Serial.println("Presence mode only");
-    }
-  }
-}
-
-void Scanner(void* pvParameters){
+void Scanner(void){
   pScan->clearResults();
   Serial.println("Escaneando..");
   //pScan = BLEDevice::getScan();
@@ -299,102 +250,20 @@ void Scanner(void* pvParameters){
   pScan->start(10, true);
   pScan->stop(); 
   Serial.println("Scan terminado..");
+  //vTaskDelete(NULL);
 }
 
-void vDevicesFound(void* pvParameters){
+bool DevicesFound(void){
   
   for(int i=0; i<pScan->getResults().getCount(); i++){
     //deviceFound = pScanResults.getDevice(i);
     if(pScan->getResults().getDevice(i).getAddress().toString() == auth_address){
-      Serial.println("Dispositivo autorizado encontrado!");
+      Serial.println("Device found!");
       pRemoteServer = new BLEAdvertisedDevice(pScan->getResults().getDevice(i));
-      break;
+      return true;
     }
-    Serial.println("Nenhum dispositivos autorizado encontrado!");
+    Serial.println("Device not found!");
+    return false;
   }
 }
 
-void vSaveStateModes(void* pvParameters){
-  preferences.begin("modes-state", false);
-  preferences.putBool("alarm", modes.alarm);
-  preferences.putBool("blink", modes.blink);
-  preferences.putBool("MoveSensor", modes.moveSensor);
-  preferences.putBool("AssaultMode", modes.assaultMode);
-  preferences.putBool("Siren", modes.siren);
-  preferences.end();
-}
-
-void vSaveStateGpio(void* pvParameters){
-  preferences.begin("gpio-state");
-  preferences.putBool("leftBlink", gpio.leftBlink);
-  preferences.putBool("rigtBlink", gpio.rightBlink);
-  preferences.putBool("siren", gpio.siren);
-  preferences.putBool("ignBlock", gpio.ignBlock);
-  preferences.end();
-}
-
-void vSaveAccelState(void* pvParameters){
-
-  preferences.begin("accel-states", false);
-  preferences.putFloat("X_axis", alarmOn.x_axis);
-  preferences.putFloat("Y_axis", alarmOn.y_axis);
-  preferences.putFloat("Z_axis", alarmOn.z_axis);
-  preferences.end();
-
-}
-
-void vSaveIgnDigits(void* pvParameters){
-  preferences.begin("ign-psw", false);
-  preferences.putFloat("first-digit", ignDigit.first);
-  preferences.putFloat("second-digit", ignDigit.second);
-  preferences.end();
-}
-
-void SetUpSensor(void){
-
-  if(!accelSensor.begin())
-  {
-   
-    Serial.println("ADXL345 not detected ... Check your wiring!");
-    delay(1000);
-    ESP.restart();
-  }
-  accelSensor.setRange(ADXL345_RANGE_16_G);
-  accelSensor.setDataRate(ADXL345_DATARATE_100_HZ);
-}
-
-void vSensorReading(void* pvParameters){
-
-  alarmOff.x_axis = accelSensor.getX();
-  alarmOff.y_axis = accelSensor.getY();
-  alarmOff.z_axis = accelSensor.getZ();
-
-  xSemaphoreTake(xMutex_semaphore, portMAX_DELAY)
-  if(!modes.alarm){
-    alarmOn.x_axis = alarmOff.x_axis;
-    alarmOn.y_axis = alarmOff.y_axis;
-    alarmOn.z_axis = alarmOff.z_axis;
-  }
-  xSemaphoreGive(xMutex_semaphore);
-  vTaskDelete(NULL);
-}
-
-void vAlarmTrigger(void* pvParameters){
- 
-  rssi = pRemoteServer->getRSSI();
-
-  float x_diff = abs(alarmOn.x_axis-alarmOff.x_axis);
-  float y_diff = abs(alarmOn.y_axis-alarmOff.y_axis);
-  float z_diff = abs(alarmOn.z_axis-alarmOff.z_axis);
-
-  if ((modes.alarm && digitalRead(IGNITION_GPIO_PIN)) ||
-      (modes.alarm && (x_diff>ACCEL_TOLERANCE_MARGIN || y_diff>ACCEL_TOLERANCE_MARGIN || z_diff>ACCEL_TOLERANCE_MARGIN)) ||
-      (digitalRead(IGNITION_GPIO_PIN) && rssi < RSSI_MAX_VALUE)){
-
-      /**
-       * Sirene: ON
-       * Ignição: OFF
-      */
-  }
-  
-}
