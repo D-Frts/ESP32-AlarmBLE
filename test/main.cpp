@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <FreeRTOS.h>
 #include <BLEDevice.h>
+#include <BLE2902.h>
 
 #define UUID_ALARM_SYSTEM_SERVICE "c1715fe0-c403-4b5f-aa02-63358a2a8a3d"
 #define UUID_GENERAL_STATE_CHARACTERISTIC "c1715fe1-c403-4b5f-aa02-63358a2a8a3d"
@@ -86,7 +87,7 @@ class ServerModeCallbacks: public BLEServerCallbacks{
   
   void onConnect(BLEServer* pServer) {
     Serial.println("Server Mode: Connected");
-    //pAdvertising->stop();
+    pAdvertising->stop();
   }
 
   void onDisconnect(BLEServer* pServer) {
@@ -102,7 +103,7 @@ class ClientModeCallbacks: public BLEClientCallbacks{
 
   }
   void onDisconnect(BLEClient* pclient) {
-    Serial.println("Client Mode: Connected");
+    Serial.println("Client Mode: Disconnected");
   }
 };
 
@@ -113,8 +114,8 @@ class GeneralCallbacks: public BLECharacteristicCallbacks{
   }
 
   void onWrite(BLECharacteristic* pCharacteristic){
-    Serial.print("Alarm: ");
-    Serial.println(pAlarmCharacteristic->getValue().c_str());  
+    Serial.print("General STATE: ");
+    Serial.println(pGeneralStateCharacteristic->getValue().c_str());  
   }  
 
 };
@@ -126,13 +127,9 @@ class ADXL345Callbacks: public BLECharacteristicCallbacks{
   }
 
   void onWrite(BLECharacteristic* pCharacteristic){
-    /**
-    String value = pBlinkCharacteristic->getValue().c_str();
-    String state = value.toInt() == 0 ? "Disable" : "Enable";
-    Serial.printf("Blink: %s\n", state);
-    */
+    Serial.print("ADXL345 STATE: ");
+    Serial.println(pADXL345StateCharacteristic->getValue().c_str());  
   }
-
 };
 
 class AssaultDetectorCallbacks: public BLECharacteristicCallbacks{
@@ -142,6 +139,11 @@ class AssaultDetectorCallbacks: public BLECharacteristicCallbacks{
   }
 
   void onWrite(BLECharacteristic* pCharacteristic){
+
+    Serial.print("Assault Detector STATE: ");
+    Serial.println(pAssaultDetectorStateCharacteristic->getValue().c_str());  
+
+
     /**
     String value = pMoveSensorCharacteristic->getValue().c_str();
     String state = value.toInt() == 0 ? "Disable" : "Enable";
@@ -158,13 +160,9 @@ class BlinkCallbacks: public BLECharacteristicCallbacks{
   }
 
   void onWrite(BLECharacteristic* pCharacteristic){
-    /**
-    String value = pAssaultModeCharacteristic->getValue().c_str();
-    String state = value.toInt() == 0 ? "Disable" : "Enable";
-    Serial.printf("Assault Mode: %s\n", state);
-    */
+    Serial.print("Blink STATE: ");
+    Serial.println(pBlinkCharacteristic->getValue().c_str());  
   }
-
 };
 
 class SirenCallbacks: public BLECharacteristicCallbacks{
@@ -174,7 +172,8 @@ class SirenCallbacks: public BLECharacteristicCallbacks{
   }
 
   void onWrite(BLECharacteristic* pCharacteristic){
-    
+    Serial.print("Siren STATE: ");
+    Serial.println(pSirenCharacteristic->getValue().c_str()); 
   }
 
 };
@@ -186,9 +185,9 @@ class FirstDigitCallbacks: public BLECharacteristicCallbacks{
   }
 
   void onWrite(BLECharacteristic* pCharacteristic){
-    
+    Serial.print("First Digit Ignition: ");
+    Serial.println(pFirstDigitCharacteristic->getValue().c_str()); 
   }
-
 };
 
 class SecondDigitCallbacks: public BLECharacteristicCallbacks{
@@ -198,7 +197,8 @@ class SecondDigitCallbacks: public BLECharacteristicCallbacks{
   }
 
   void onWrite(BLECharacteristic* pCharacteristic){
-    
+    Serial.print("Second Digit Ignition: ");
+    Serial.println(pSecondDigitCharacteristic->getValue().c_str());
   }
 
 };
@@ -210,9 +210,9 @@ class DeviceIDCallbacks: public BLECharacteristicCallbacks{
   }
 
   void onWrite(BLECharacteristic* pCharacteristic){
-    
+    Serial.print("Device ID: ");
+    Serial.println(pDeviceIDCharacteristic->getValue().c_str());
   }
-
 };
 
 class AddRemoveDeviceCallbacks: public BLECharacteristicCallbacks{
@@ -222,7 +222,8 @@ class AddRemoveDeviceCallbacks: public BLECharacteristicCallbacks{
   }
 
   void onWrite(BLECharacteristic* pCharacteristic){
-    
+    Serial.print("Add/Remove Device: ");
+    Serial.println(pSecondDigitCharacteristic->getValue().c_str());
   }
 
 };
@@ -243,11 +244,11 @@ void vClientMode(void *pvParameters){
   pClient->setClientCallbacks(new ClientModeCallbacks());
   pClient->connect(pRemoteServer);
   Serial.println("Client Mode: ON");
-  Serial.printf("Conectado ao: %s  endereço: %s  RSSI: %d\n", pRemoteServer->getName().c_str(),
+  Serial.printf("Connected to: %s  address: %s  RSSI: %d\n", pRemoteServer->getName().c_str(),
                                                               pRemoteServer->getAddress().toString().c_str(),
                                                               pRemoteServer->getRSSI());
-  pRemoteService = pClient->getService(UUID_ITAG_SERVICE_BUTTON);
-  pRemoteCharacteristic = pRemoteService->getCharacteristic(UUID_ITAG_CHARACTERISTIC_BUTTON);
+  pRemoteService = pClient->getService(UUID_ITAG_BUTTON_SERVICE);
+  pRemoteCharacteristic = pRemoteService->getCharacteristic(UUID_ITAG_BUTTON_CHARACTERISTIC);
 
   if(pRemoteService != nullptr){
     if(pRemoteCharacteristic != nullptr){
@@ -273,6 +274,7 @@ void vServerMode(void *pvParameters){
                                                             BLECharacteristic::PROPERTY_WRITE|
                                                             BLECharacteristic:: PROPERTY_NOTIFY
                                                             );
+  pGeneralStateCharacteristic->addDescriptor(new BLE2902());
   pADXL345StateCharacteristic = pAlarmSystemService->createCharacteristic(UUID_ADXL345_STATE_CHARACTERISTIC,
                                                             BLECharacteristic::PROPERTY_READ |
                                                             BLECharacteristic::PROPERTY_WRITE
@@ -339,14 +341,14 @@ pAddRemoveDeviceCharacteristic = pAuthDevicesService->createCharacteristic(UUID_
 
 void vScanner(void* pvParameters){
   pScan->clearResults();
-  Serial.println("Escaneando..");
+  Serial.println("Scanning..");
   //pScan = BLEDevice::getScan();
   //pAdvertisedDeviceCallbacks = new AdvertisedDeviceCallbacks();
   //pScan->setAdvertisedDeviceCallbacks(pAdvertisedDeviceCallbacks);
   pScan->setActiveScan(true);
   pScan->start(10, true);
   pScan->stop(); 
-  Serial.println("Scan terminado..");
+  Serial.println("Scan finished..");
   vTaskDelete(NULL);
 }
 
