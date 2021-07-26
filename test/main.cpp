@@ -2,26 +2,40 @@
 #include <FreeRTOS.h>
 #include <BLEDevice.h>
 
-#define UUID_ALARM_SERVICE "c1715fe1-c403-4b5f-aa02-63358a2a8a3d"
-#define UUID_ALARM_CHARACTERISITC "2e67193e-14a3-4fe4-9c84-1cb5a7290987"
-#define UUID_BLINK_CHARACTERISITC "9ddcb6d2-b7f8-469b-9e4b-34837c19c8a8"
-#define UUID_MOVE_SENSOR_CHARACTERISITC "dfefecb8-b7eb-4c77-bdf9-8622436a710c"
-#define UUID_ASSAULT_MODE_CHARACTERISITC "859d39d3-6ddb-49e2-a456-9fde94ae0a5d"
-#define UUID_SIREN_CHARACTERISITC "9af81dac-84b2-4d97-b663-8afd583b39af"
+#define UUID_ALARM_SYSTEM_SERVICE "c1715fe0-c403-4b5f-aa02-63358a2a8a3d"
+#define UUID_GENERAL_STATE_CHARACTERISTIC "c1715fe1-c403-4b5f-aa02-63358a2a8a3d"
+#define UUID_ADXL345_STATE_CHARACTERISTIC "c1715fe2-c403-4b5f-aa02-63358a2a8a3d"
+#define UUID_ASSAULT_DETECTOR_STATE_CHARACTERISTIC "c1715fe3-c403-4b5f-aa02-63358a2a8a3d"
+#define UUID_BLINK_STATE_CHARACTERISTIC "c1715fe4-c403-4b5f-aa02-63358a2a8a3d"
+#define UUID_SIREN_STATE_CHARACTERISTIC "c1715fe5-c403-4b5f-aa02-63358a2a8a3d"
 
-#define UUID_ITAG_SERVICE_BUTTON "0000ffe0-0000-1000-8000-00805f9b34fb"
-#define UUID_ITAG_CHARACTERISTIC_BUTTON "0000ffe1-0000-1000-8000-00805f9b34fb"
+#define UUID_IGNITION_PASSWORD_SERVICE "dfefecb0-b7eb-4c77-bdf9-8622436a710c"
+#define UUID_FIRST_DIGIT_CHARACTERISTIC "dfefecb1-b7eb-4c77-bdf9-8622436a710c"
+#define UUID_SECOND_DIGIT_CHARACTERISTIC "dfefecb2-b7eb-4c77-bdf9-8622436a710c"
+
+#define UUID_AUTH_DEVICES_SERVICE "9ddcb6d0-b7f8-469b-9e4b-34837c19c8a8"
+#define UUID_DEVICE_ID_CHARACTERISTIC "9ddcb6d1-b7f8-469b-9e4b-34837c19c8a8"
+#define UUID_ADD_REMOVE_DEVICE_CHARACTERISTIC "9ddcb6d2-b7f8-469b-9e4b-34837c19c8a8"
+
+#define UUID_ITAG_BUTTON_SERVICE"0000ffe0-0000-1000-8000-00805f9b34fb"
+#define UUID_ITAG_BUTTON_CHARACTERISTIC "0000ffe1-0000-1000-8000-00805f9b34fb"
 
 static BLEScan* pScan;
 static BLEScanResults pScanResults;
 static BLEClient* pClient;
 static BLEServer* pServer;
-static BLEService* pAlarmService;
-static BLECharacteristic* pAlarmCharacteristic,
+static BLEService* pAlarmSystemService,
+                 * pIgnitionPswdService,
+                 * pAuthDevicesService;
+static BLECharacteristic* pGeneralStateCharacteristic,
+                        * pADXL345StateCharacteristic,
+                        * pAssaultDetectorStateCharacteristic,
                         * pBlinkCharacteristic,
-                        * pMoveSensorCharacteristic,
-                        * pAssaultModeCharacteristic,
-                        * pSirenCharacteristic;
+                        * pSirenCharacteristic,
+                        * pFirstDigitCharacteristic,
+                        * pSecondDigitCharacteristic,
+                        * pDeviceIDCharacteristic,
+                        * pAddRemoveDeviceCharacteristic;
 static BLEAdvertisedDevice* pRemoteServer;
 static BLERemoteService* pRemoteService;
 static BLERemoteCharacteristic* pRemoteCharacteristic;
@@ -44,7 +58,7 @@ void vMainTask(void* pvParameters);
 void vClientMode(void* pvParameters);
 void vServerMode(void* pvParameters);
 void vScanner(void* pvParameters);
-bool vDeviceFound(void* pvParameters);
+void vDeviceFound(void* pvParameters);
 
 void setup() {
   Serial.begin(115200);
@@ -92,7 +106,7 @@ class ClientModeCallbacks: public BLEClientCallbacks{
   }
 };
 
-class AlarmCallbacks: public BLECharacteristicCallbacks{
+class GeneralCallbacks: public BLECharacteristicCallbacks{
   
   void onRead(BLECharacteristic* pCharacteristic){
 
@@ -105,7 +119,7 @@ class AlarmCallbacks: public BLECharacteristicCallbacks{
 
 };
 
-class BlinkCallbacks: public BLECharacteristicCallbacks{
+class ADXL345Callbacks: public BLECharacteristicCallbacks{
   
   void onRead(BLECharacteristic* pCharacteristic){
     
@@ -121,7 +135,7 @@ class BlinkCallbacks: public BLECharacteristicCallbacks{
 
 };
 
-class MoveSensorCallbacks: public BLECharacteristicCallbacks{
+class AssaultDetectorCallbacks: public BLECharacteristicCallbacks{
   
   void onRead(BLECharacteristic* pCharacteristic){
 
@@ -137,7 +151,7 @@ class MoveSensorCallbacks: public BLECharacteristicCallbacks{
 
 };
 
-class AssaultModeCallbacks: public BLECharacteristicCallbacks{
+class BlinkCallbacks: public BLECharacteristicCallbacks{
   
   void onRead(BLECharacteristic* pCharacteristic){
 
@@ -160,15 +174,58 @@ class SirenCallbacks: public BLECharacteristicCallbacks{
   }
 
   void onWrite(BLECharacteristic* pCharacteristic){
-    /**
-    String value = pSirenCharacteristic->getValue().c_str();
-    String state = value.toInt() == 0 ? "Disable" : "Enable";
-    Serial.printf("Siren: %s\n", state);
-    */
+    
   }
 
 };
 
+class FirstDigitCallbacks: public BLECharacteristicCallbacks{
+  
+  void onRead(BLECharacteristic* pCharacteristic){
+
+  }
+
+  void onWrite(BLECharacteristic* pCharacteristic){
+    
+  }
+
+};
+
+class SecondDigitCallbacks: public BLECharacteristicCallbacks{
+  
+  void onRead(BLECharacteristic* pCharacteristic){
+
+  }
+
+  void onWrite(BLECharacteristic* pCharacteristic){
+    
+  }
+
+};
+
+class DeviceIDCallbacks: public BLECharacteristicCallbacks{
+  
+  void onRead(BLECharacteristic* pCharacteristic){
+
+  }
+
+  void onWrite(BLECharacteristic* pCharacteristic){
+    
+  }
+
+};
+
+class AddRemoveDeviceCallbacks: public BLECharacteristicCallbacks{
+  
+  void onRead(BLECharacteristic* pCharacteristic){
+
+  }
+
+  void onWrite(BLECharacteristic* pCharacteristic){
+    
+  }
+
+};
 
 void vMainTask(void *pvParameters){
   xTaskCreate(vServerMode, "vServerMode", 10000, NULL, 1, &xServerMode_Handle);
@@ -209,43 +266,74 @@ void vServerMode(void *pvParameters){
 
   BLEDevice::init("ESP-Server");
   pServer = BLEDevice::createServer();
-  pAlarmService = pServer->createService(UUID_ALARM_SERVICE);
-  pBlinkCharacteristic = pAlarmService->createCharacteristic(UUID_BLINK_CHARACTERISITC,
+
+  pAlarmSystemService = pServer->createService(UUID_ALARM_SYSTEM_SERVICE);
+  pGeneralStateCharacteristic = pAlarmSystemService->createCharacteristic(UUID_GENERAL_STATE_CHARACTERISTIC,
+                                                            BLECharacteristic::PROPERTY_READ |
+                                                            BLECharacteristic::PROPERTY_WRITE|
+                                                            BLECharacteristic:: PROPERTY_NOTIFY
+                                                            );
+  pADXL345StateCharacteristic = pAlarmSystemService->createCharacteristic(UUID_ADXL345_STATE_CHARACTERISTIC,
                                                             BLECharacteristic::PROPERTY_READ |
                                                             BLECharacteristic::PROPERTY_WRITE
                                                             );
-  pMoveSensorCharacteristic = pAlarmService->createCharacteristic(UUID_MOVE_SENSOR_CHARACTERISITC,
-                                                            BLECharacteristic::PROPERTY_READ |
-                                                            BLECharacteristic::PROPERTY_WRITE
-                                                            );
-  pMoveSensorCharacteristic = pAlarmService->createCharacteristic(UUID_MOVE_SENSOR_CHARACTERISITC,
+  
+  pAssaultDetectorStateCharacteristic = pAlarmSystemService->createCharacteristic(UUID_ASSAULT_DETECTOR_STATE_CHARACTERISTIC,
                                                               BLECharacteristic::PROPERTY_READ |
                                                               BLECharacteristic::PROPERTY_WRITE
                                                               );
-  pAssaultModeCharacteristic = pAlarmService->createCharacteristic(UUID_ASSAULT_MODE_CHARACTERISITC,
+  pBlinkCharacteristic = pAlarmSystemService->createCharacteristic(UUID_BLINK_STATE_CHARACTERISTIC,
                                                             BLECharacteristic::PROPERTY_READ |
                                                             BLECharacteristic::PROPERTY_WRITE
                                                             );
-  pSirenCharacteristic = pAlarmService->createCharacteristic(UUID_SIREN_CHARACTERISITC,
+  pSirenCharacteristic = pAlarmSystemService->createCharacteristic(UUID_SIREN_STATE_CHARACTERISTIC,
                                                             BLECharacteristic::PROPERTY_READ |
                                                             BLECharacteristic::PROPERTY_WRITE
                                                             );
 
-  pAlarmCharacteristic->setCallbacks(new AlarmCallbacks());
+  pGeneralStateCharacteristic->setCallbacks(new GeneralCallbacks());
+  pADXL345StateCharacteristic->setCallbacks(new ADXL345Callbacks());
+  pAssaultDetectorStateCharacteristic->setCallbacks(new AssaultDetectorCallbacks());
   pBlinkCharacteristic->setCallbacks(new BlinkCallbacks());
-  pMoveSensorCharacteristic->setCallbacks(new MoveSensorCallbacks());
-  pAssaultModeCharacteristic->setCallbacks(new AssaultModeCallbacks());
   pSirenCharacteristic->setCallbacks(new SirenCallbacks());
+  
 
-  pAlarmService->start();
+pIgnitionPswdService = pServer->createService(UUID_IGNITION_PASSWORD_SERVICE);
+pFirstDigitCharacteristic = pIgnitionPswdService->createCharacteristic(UUID_FIRST_DIGIT_CHARACTERISTIC,
+                                                            BLECharacteristic::PROPERTY_READ |
+                                                            BLECharacteristic::PROPERTY_WRITE
+                                                            );
+pSecondDigitCharacteristic = pIgnitionPswdService->createCharacteristic(UUID_SECOND_DIGIT_CHARACTERISTIC,
+                                                            BLECharacteristic::PROPERTY_READ |
+                                                            BLECharacteristic::PROPERTY_WRITE
+                                                            );
+
+pFirstDigitCharacteristic->setCallbacks(new FirstDigitCallbacks());
+pSecondDigitCharacteristic->setCallbacks(new SecondDigitCallbacks());
+
+
+pAuthDevicesService = pServer->createService(UUID_AUTH_DEVICES_SERVICE);
+pDeviceIDCharacteristic = pAuthDevicesService->createCharacteristic(UUID_DEVICE_ID_CHARACTERISTIC,
+                                                            BLECharacteristic::PROPERTY_READ |
+                                                            BLECharacteristic::PROPERTY_WRITE
+                                                            );
+pAddRemoveDeviceCharacteristic = pAuthDevicesService->createCharacteristic(UUID_ADD_REMOVE_DEVICE_CHARACTERISTIC,
+                                                            BLECharacteristic::PROPERTY_READ |
+                                                            BLECharacteristic::PROPERTY_WRITE
+                                                            );
+
+  pAlarmSystemService->start();
+  pIgnitionPswdService->start();
+  pAuthDevicesService->start();
 
   pAdvertising = pServer->getAdvertising();
-  pAdvertising->addServiceUUID(UUID_ALARM_SERVICE);
+  pAdvertising->addServiceUUID(UUID_ALARM_SYSTEM_SERVICE);
+  pAdvertising->addServiceUUID(UUID_IGNITION_PASSWORD_SERVICE);
+  pAdvertising->addServiceUUID(UUID_AUTH_DEVICES_SERVICE);
   pAdvertising->setScanResponse(true);
   pAdvertising->setMinPreferred(0x06);  // functions that help with iPhone connections issue
   pAdvertising->setMinPreferred(0x12);  
   pAdvertising->start();
-  vTaskDelete(NULL);
 
 }
 
