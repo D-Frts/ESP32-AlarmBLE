@@ -4,5 +4,9 @@
         "conectado",
         "pclient",
         "rssi"
+    ],
+    "cSpell.words": [
+        "gatts",
+        "Pswd"
     ]
 }

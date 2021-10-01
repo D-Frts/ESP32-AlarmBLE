@@ -1,8 +1,6 @@
 #include <Arduino.h>
-#include <FreeRTOS.h>
 #include <BLEDevice.h>
 #include <BLE2902.h>
-#include <esp_gap_ble_api.h>
 
 #define UUID_ALARM_SYSTEM_SERVICE "c1715fe0-c403-4b5f-aa02-63358a2a8a3d"
 #define UUID_GENERAL_STATE_CHARACTERISTIC "c1715fe1-c403-4b5f-aa02-63358a2a8a3d"
@@ -11,21 +9,21 @@
 #define UUID_BLINK_STATE_CHARACTERISTIC "c1715fe4-c403-4b5f-aa02-63358a2a8a3d"
 #define UUID_SIREN_STATE_CHARACTERISTIC "c1715fe5-c403-4b5f-aa02-63358a2a8a3d"
 
-#define UUID_IGNITION_PASSWORD_SERVICE "dfefecb0-b7eb-4c77-bdf9-8622436a710c"
-#define UUID_FIRST_DIGIT_CHARACTERISTIC "dfefecb1-b7eb-4c77-bdf9-8622436a710c"
-#define UUID_SECOND_DIGIT_CHARACTERISTIC "dfefecb2-b7eb-4c77-bdf9-8622436a710c"
+// #define UUID_IGNITION_PASSWORD_SERVICE "dfefecb0-b7eb-4c77-bdf9-8622436a710c"
+// #define UUID_FIRST_DIGIT_CHARACTERISTIC "dfefecb1-b7eb-4c77-bdf9-8622436a710c"
+// #define UUID_SECOND_DIGIT_CHARACTERISTIC "dfefecb2-b7eb-4c77-bdf9-8622436a710c"
 
 #define UUID_AUTH_DEVICES_SERVICE "9ddcb6d0-b7f8-469b-9e4b-34837c19c8a8"
 #define UUID_DEVICE_ID_CHARACTERISTIC "9ddcb6d1-b7f8-469b-9e4b-34837c19c8a8"
 #define UUID_ADD_REMOVE_DEVICE_CHARACTERISTIC "9ddcb6d2-b7f8-469b-9e4b-34837c19c8a8"
+//para implementação em versão futura
+// #define UUID_ITAG_BUTTON_SERVICE "0000ffe0-0000-1000-8000-00805f9b34fb"
+// #define UUID_ITAG_BUTTON_CHARACTERISTIC "0000ffe1-0000-1000-8000-00805f9b34fb"
 
-#define UUID_ITAG_BUTTON_SERVICE "0000ffe0-0000-1000-8000-00805f9b34fb"
-#define UUID_ITAG_BUTTON_CHARACTERISTIC "0000ffe1-0000-1000-8000-00805f9b34fb"
 
-static BLEScan* pScan;
-static BLEScanResults pScanResults;
-static BLEClient* pClient;
+
 static BLEServer* pServer;
+static BLEAdvertising* pAdvertising;
 static BLEService* pAlarmSystemService,
                  * pIgnitionPswdService,
                  * pAuthDevicesService;
@@ -38,29 +36,28 @@ static BLECharacteristic* pGeneralStateCharacteristic,
                         * pSecondDigitCharacteristic,
                         * pDeviceIDCharacteristic,
                         * pAddRemoveDeviceCharacteristic;
-static BLEAdvertisedDevice* pRemoteServer;
-static BLERemoteService* pRemoteService;
-static BLERemoteCharacteristic* pRemoteCharacteristic;
-static BLEAdvertising* pAdvertising;
+//Libs para tratar dispositivo remoto, para implementar em versão futura
+//static BLEClient* pClient;
+// static BLEScan* pScan;
+// static BLEScanResults pScanResults;
+// static BLEAdvertisedDevice* pRemoteServer;
+// static BLERemoteService* pRemoteService;
+// static BLERemoteCharacteristic* pRemoteCharacteristic;
 
 
-const char* auth_address = "fc:58:fa:b7:71:5f";
+// endereço do iTag
+//const char* auth_address = "fc:58:fa:b7:71:5f";
 
-
-TaskHandle_t xClientMode_Handle;
 TaskHandle_t xServerMode_Handle;
-TaskHandle_t xScanner_Handle;
-TaskHandle_t xDeviceFound_Handle;
-
-TaskHandle_t xTask1_Handle;
-TaskHandle_t xTask2_Handle;
-TaskHandle_t xTask3_Handle;
+//TaskHandle_t xClientMode_Handle;
+//TaskHandle_t xScanner_Handle;
+//TaskHandle_t xDeviceFound_Handle;
 
 void vMainTask(void* pvParameters);
-void vClientMode(void* pvParameters);
+//void vClientMode(void* pvParameters);
 void vServerMode(void* pvParameters);
-void vScanner(void* pvParameters);
-void vDeviceFound(void* pvParameters);
+//void vScanner(void* pvParameters);
+//void vDeviceFound(void* pvParameters);
 
 void setup() {
   Serial.begin(115200);
@@ -241,36 +238,36 @@ void vMainTask(void *pvParameters){
   //vTaskSuspend(xClientMode_Handle);
   
 }
+// Para implementar em versão futura
+// void vClientMode(void *pvParameters){
 
-void vClientMode(void *pvParameters){
+//   pClient = BLEDevice::createClient();
+//   pClient->setClientCallbacks(new ClientModeCallbacks());
+//   pClient->connect(pRemoteServer);
+//   if(pClient->isConnected()){
+//     Serial.println("Client Mode: ON");
+//     Serial.printf("Connected to: %s  address: %s  RSSI: %d\n", pRemoteServer->getName().c_str(),
+//                                                                 pRemoteServer->getAddress().toString().c_str(),
+//                                                                 pRemoteServer->getRSSI());
+//     pRemoteService = pClient->getService(UUID_ITAG_BUTTON_SERVICE);
+//     pRemoteCharacteristic = pRemoteService->getCharacteristic(UUID_ITAG_BUTTON_CHARACTERISTIC);
 
-  pClient = BLEDevice::createClient();
-  pClient->setClientCallbacks(new ClientModeCallbacks());
-  pClient->connect(pRemoteServer);
-  if(pClient->isConnected()){
-    Serial.println("Client Mode: ON");
-    Serial.printf("Connected to: %s  address: %s  RSSI: %d\n", pRemoteServer->getName().c_str(),
-                                                                pRemoteServer->getAddress().toString().c_str(),
-                                                                pRemoteServer->getRSSI());
-    pRemoteService = pClient->getService(UUID_ITAG_BUTTON_SERVICE);
-    pRemoteCharacteristic = pRemoteService->getCharacteristic(UUID_ITAG_BUTTON_CHARACTERISTIC);
-
-    if(pRemoteService != nullptr){
-        if(pRemoteCharacteristic != nullptr){
-        if(pRemoteCharacteristic->canNotify())
-            pRemoteCharacteristic->registerForNotify(notifyCallback);
-            Serial.println("iTag buttun detected");
-            vTaskDelete(NULL);
-        }else{
-        Serial.println("Presence mode only");
-        vTaskDelete(NULL);
-        }
-    }
-  }else{
-      //Serial.println("Client Mode: OFF");
-      Serial.println("Wasn't possible to establish a connection");
-  }  
-}
+//     if(pRemoteService != nullptr){
+//         if(pRemoteCharacteristic != nullptr){
+//         if(pRemoteCharacteristic->canNotify())
+//             pRemoteCharacteristic->registerForNotify(notifyCallback);
+//             Serial.println("iTag buttun detected");
+//             vTaskDelete(NULL);
+//         }else{
+//         Serial.println("Presence mode only");
+//         vTaskDelete(NULL);
+//         }
+//     }
+//   }else{
+//       //Serial.println("Client Mode: OFF");
+//       Serial.println("Wasn't possible to establish a connection");
+//   }  
+// }
 
 void vServerMode(void* pvParameters){
 
@@ -309,78 +306,78 @@ void vServerMode(void* pvParameters){
     pBlinkCharacteristic->setCallbacks(new BlinkCallbacks());
     pSirenCharacteristic->setCallbacks(new SirenCallbacks());
 
+// Para implementar posteriormente ou em versão futura
+    // pIgnitionPswdService = pServer->createService(UUID_IGNITION_PASSWORD_SERVICE);
+    // pFirstDigitCharacteristic = pIgnitionPswdService->createCharacteristic(UUID_FIRST_DIGIT_CHARACTERISTIC,
+    //                                                         BLECharacteristic::PROPERTY_READ |
+    //                                                         BLECharacteristic::PROPERTY_WRITE
+    //                                                         );
+    // pSecondDigitCharacteristic = pIgnitionPswdService->createCharacteristic(UUID_SECOND_DIGIT_CHARACTERISTIC,
+    //                                                         BLECharacteristic::PROPERTY_READ |
+    //                                                         BLECharacteristic::PROPERTY_WRITE
+    //                                                         );
 
-    pIgnitionPswdService = pServer->createService(UUID_IGNITION_PASSWORD_SERVICE);
-    pFirstDigitCharacteristic = pIgnitionPswdService->createCharacteristic(UUID_FIRST_DIGIT_CHARACTERISTIC,
-                                                            BLECharacteristic::PROPERTY_READ |
-                                                            BLECharacteristic::PROPERTY_WRITE
-                                                            );
-    pSecondDigitCharacteristic = pIgnitionPswdService->createCharacteristic(UUID_SECOND_DIGIT_CHARACTERISTIC,
-                                                            BLECharacteristic::PROPERTY_READ |
-                                                            BLECharacteristic::PROPERTY_WRITE
-                                                            );
-
-    pFirstDigitCharacteristic->setCallbacks(new FirstDigitCallbacks());
-    pSecondDigitCharacteristic->setCallbacks(new SecondDigitCallbacks());
+    // pFirstDigitCharacteristic->setCallbacks(new FirstDigitCallbacks());
+    // pSecondDigitCharacteristic->setCallbacks(new SecondDigitCallbacks());
 
 
-    pAuthDevicesService = pServer->createService(UUID_AUTH_DEVICES_SERVICE);
-    pDeviceIDCharacteristic = pAuthDevicesService->createCharacteristic(UUID_DEVICE_ID_CHARACTERISTIC,
-                                                            BLECharacteristic::PROPERTY_READ |
-                                                            BLECharacteristic::PROPERTY_WRITE
-                                                            );
-    pAddRemoveDeviceCharacteristic = pAuthDevicesService->createCharacteristic(UUID_ADD_REMOVE_DEVICE_CHARACTERISTIC,
-                                                            BLECharacteristic::PROPERTY_READ |
-                                                            BLECharacteristic::PROPERTY_WRITE
-                                                            );
+    // pAuthDevicesService = pServer->createService(UUID_AUTH_DEVICES_SERVICE);
+    // pDeviceIDCharacteristic = pAuthDevicesService->createCharacteristic(UUID_DEVICE_ID_CHARACTERISTIC,
+    //                                                         BLECharacteristic::PROPERTY_READ |
+    //                                                         BLECharacteristic::PROPERTY_WRITE
+    //                                                         );
+    // pAddRemoveDeviceCharacteristic = pAuthDevicesService->createCharacteristic(UUID_ADD_REMOVE_DEVICE_CHARACTERISTIC,
+    //                                                         BLECharacteristic::PROPERTY_READ |
+    //                                                         BLECharacteristic::PROPERTY_WRITE
+    //                                                         );
 
-    pDeviceIDCharacteristic->setCallbacks(new DeviceIDCallbacks);
-    pAddRemoveDeviceCharacteristic->setCallbacks(new AddRemoveDeviceCallbacks);
+    // pDeviceIDCharacteristic->setCallbacks(new DeviceIDCallbacks);
+    // pAddRemoveDeviceCharacteristic->setCallbacks(new AddRemoveDeviceCallbacks);
 
-    pAlarmSystemService->start();
-    pIgnitionPswdService->start();
-    pAuthDevicesService->start();
+    // pAlarmSystemService->start();
+    // pIgnitionPswdService->start();
+    // pAuthDevicesService->start();
 
     pAdvertising = pServer->getAdvertising();
-    pAdvertising->addServiceUUID(UUID_ALARM_SYSTEM_SERVICE);
-    pAdvertising->addServiceUUID(UUID_IGNITION_PASSWORD_SERVICE);
+    //pAdvertising->addServiceUUID(UUID_ALARM_SYSTEM_SERVICE);
+    //pAdvertising->addServiceUUID(UUID_IGNITION_PASSWORD_SERVICE);
     pAdvertising->addServiceUUID(UUID_AUTH_DEVICES_SERVICE);
     pAdvertising->setScanResponse(true);
-    pAdvertising->setMinPreferred(0x06);  // functions that help with iPhone connections issue
+    //pAdvertising->setMinPreferred(0x06);  // functions that help with iPhone connections issue
     pAdvertising->setMinPreferred(0x12);  
     pAdvertising->start();
     vTaskDelete(NULL);
 
 }
+// Para implementar em versão futura
+// void vScanner(void* pvParameters){
+//   pScan->clearResults();
+//   Serial.println("Scanning..");
+//   //pScan = BLEDevice::getScan();
+//   //pAdvertisedDeviceCallbacks = new AdvertisedDeviceCallbacks();
+//   //pScan->setAdvertisedDeviceCallbacks(pAdvertisedDeviceCallbacks);
+//   pScan->setActiveScan(true);
+//   pScan->start(10, true);
+//   pScan->stop(); 
+//   Serial.println("Scan finished..");
+//   vTaskDelete(NULL);
+// }
 
-void vScanner(void* pvParameters){
-  pScan->clearResults();
-  Serial.println("Scanning..");
-  //pScan = BLEDevice::getScan();
-  //pAdvertisedDeviceCallbacks = new AdvertisedDeviceCallbacks();
-  //pScan->setAdvertisedDeviceCallbacks(pAdvertisedDeviceCallbacks);
-  pScan->setActiveScan(true);
-  pScan->start(10, true);
-  pScan->stop(); 
-  Serial.println("Scan finished..");
-  vTaskDelete(NULL);
-}
-
-void vDevicesFound(void* pvParameters){
+// void vDevicesFound(void* pvParameters){
   
-  if(pScan->getResults().getCount() != 0){
-    for(int i=0; i<pScan->getResults().getCount(); i++){
-      //deviceFound = pScanResults.getDevice(i);
-      if(pScan->getResults().getDevice(i).getAddress().toString() == auth_address){
-        Serial.println("Device found!");
-        pRemoteServer = new BLEAdvertisedDevice(pScan->getResults().getDevice(i));
-        vTaskDelete(NULL);
-        break;
-      }
-    }
-  }
-  Serial.println("Device not found!");
-  vTaskDelete(NULL);
-}
+//   if(pScan->getResults().getCount() != 0){
+//     for(int i=0; i<pScan->getResults().getCount(); i++){
+//       //deviceFound = pScanResults.getDevice(i);
+//       if(pScan->getResults().getDevice(i).getAddress().toString() == auth_address){
+//         Serial.println("Device found!");
+//         pRemoteServer = new BLEAdvertisedDevice(pScan->getResults().getDevice(i));
+//         vTaskDelete(NULL);
+//         break;
+//       }
+//     }
+//   }
+//   Serial.println("Device not found!");
+//   vTaskDelete(NULL);
+// }
 
 
