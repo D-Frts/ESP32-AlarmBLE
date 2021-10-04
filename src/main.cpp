@@ -85,7 +85,7 @@ class ServerModeCallbacks: public BLEServerCallbacks{
   
   void onConnect(BLEServer* pserver) {
     Serial.println("Server Mode: Connected");
-    esp_ble_gap_stop_advertising();
+    //esp_ble_gap_stop_advertising();
     //pAdvertising->stop();
     //Serial.println("Advertising stopped");
 
@@ -96,7 +96,7 @@ class ServerModeCallbacks: public BLEServerCallbacks{
     //Serial.println("Advertising started");    
   }  
 };
-
+/**
 class ClientModeCallbacks: public BLEClientCallbacks{
   
   void onConnect(BLEClient* pclient) {
@@ -107,7 +107,7 @@ class ClientModeCallbacks: public BLEClientCallbacks{
     Serial.println("Client Mode: Disconnected");
   }
 };
-
+**/
 class GeneralCallbacks: public BLECharacteristicCallbacks{
   
   void onRead(BLECharacteristic* pCharacteristic){
@@ -178,7 +178,7 @@ class SirenCallbacks: public BLECharacteristicCallbacks{
   }
 
 };
-
+/** 
 class FirstDigitCallbacks: public BLECharacteristicCallbacks{
   
   void onRead(BLECharacteristic* pCharacteristic){
@@ -203,7 +203,7 @@ class SecondDigitCallbacks: public BLECharacteristicCallbacks{
   }
 
 };
-
+**/
 class DeviceIDCallbacks: public BLECharacteristicCallbacks{
   
   void onRead(BLECharacteristic* pCharacteristic){
@@ -271,7 +271,7 @@ void vMainTask(void *pvParameters){
 
 void vServerMode(void* pvParameters){
 
-    BLEDevice::init("ESP-Server");
+    BLEDevice::init("ESP-AlarmBLE");
     pServer = BLEDevice::createServer();
     pServer->setCallbacks(new ServerModeCallbacks);
 
@@ -334,14 +334,14 @@ void vServerMode(void* pvParameters){
     // pDeviceIDCharacteristic->setCallbacks(new DeviceIDCallbacks);
     // pAddRemoveDeviceCharacteristic->setCallbacks(new AddRemoveDeviceCallbacks);
 
-    // pAlarmSystemService->start();
+    pAlarmSystemService->start();
     // pIgnitionPswdService->start();
     // pAuthDevicesService->start();
 
     pAdvertising = pServer->getAdvertising();
-    //pAdvertising->addServiceUUID(UUID_ALARM_SYSTEM_SERVICE);
+    pAdvertising->addServiceUUID(UUID_ALARM_SYSTEM_SERVICE);
     //pAdvertising->addServiceUUID(UUID_IGNITION_PASSWORD_SERVICE);
-    pAdvertising->addServiceUUID(UUID_AUTH_DEVICES_SERVICE);
+    //pAdvertising->addServiceUUID(UUID_AUTH_DEVICES_SERVICE);
     pAdvertising->setScanResponse(true);
     //pAdvertising->setMinPreferred(0x06);  // functions that help with iPhone connections issue
     pAdvertising->setMinPreferred(0x12);  
