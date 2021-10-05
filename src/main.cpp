@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <BLEDevice.h>
+#include <BLESecurity.h>
 #include <BLE2902.h>
 
 #define UUID_ALARM_SYSTEM_SERVICE "c1715fe0-c403-4b5f-aa02-63358a2a8a3d"
@@ -9,13 +10,17 @@
 #define UUID_BLINK_STATE_CHARACTERISTIC "c1715fe4-c403-4b5f-aa02-63358a2a8a3d"
 #define UUID_SIREN_STATE_CHARACTERISTIC "c1715fe5-c403-4b5f-aa02-63358a2a8a3d"
 
+#define UUID_SETTINGS_SERVICE "c0940420-da0b-4614-b657-b7edbf7c63c7"
+#define UUID_DEVICE_NAME_CHARACTERISTIC "c0940421-da0b-4614-b657-b7edbf7c63c7"
+#define UUID_PASS_KEY_CHARACTERISTIC "c0940422-da0b-4614-b657-b7edbf7c63c7"
+
 // #define UUID_IGNITION_PASSWORD_SERVICE "dfefecb0-b7eb-4c77-bdf9-8622436a710c"
 // #define UUID_FIRST_DIGIT_CHARACTERISTIC "dfefecb1-b7eb-4c77-bdf9-8622436a710c"
 // #define UUID_SECOND_DIGIT_CHARACTERISTIC "dfefecb2-b7eb-4c77-bdf9-8622436a710c"
 
-#define UUID_AUTH_DEVICES_SERVICE "9ddcb6d0-b7f8-469b-9e4b-34837c19c8a8"
-#define UUID_DEVICE_ID_CHARACTERISTIC "9ddcb6d1-b7f8-469b-9e4b-34837c19c8a8"
-#define UUID_ADD_REMOVE_DEVICE_CHARACTERISTIC "9ddcb6d2-b7f8-469b-9e4b-34837c19c8a8"
+// #define UUID_AUTH_DEVICES_SERVICE "9ddcb6d0-b7f8-469b-9e4b-34837c19c8a8"
+// #define UUID_DEVICE_ID_CHARACTERISTIC "9ddcb6d1-b7f8-469b-9e4b-34837c19c8a8"
+// #define UUID_ADD_REMOVE_DEVICE_CHARACTERISTIC "9ddcb6d2-b7f8-469b-9e4b-34837c19c8a8"
 //para implementação em versão futura
 // #define UUID_ITAG_BUTTON_SERVICE "0000ffe0-0000-1000-8000-00805f9b34fb"
 // #define UUID_ITAG_BUTTON_CHARACTERISTIC "0000ffe1-0000-1000-8000-00805f9b34fb"
@@ -25,17 +30,24 @@
 static BLEServer* pServer;
 static BLEAdvertising* pAdvertising;
 static BLEService* pAlarmSystemService,
-                 * pIgnitionPswdService,
-                 * pAuthDevicesService;
+                    * pSettingsService;
+                //  * pIgnitionPswdService,
+                //  * pAuthDevicesService;
 static BLECharacteristic* pGeneralStateCharacteristic,
                         * pADXL345StateCharacteristic,
                         * pAssaultDetectorStateCharacteristic,
                         * pBlinkCharacteristic,
                         * pSirenCharacteristic,
-                        * pFirstDigitCharacteristic,
-                        * pSecondDigitCharacteristic,
+                        // * pFirstDigitCharacteristic,
+                        // * pSecondDigitCharacteristic,
                         * pDeviceIDCharacteristic,
-                        * pAddRemoveDeviceCharacteristic;
+                        * pAddRemoveDeviceCharacteristic,
+                        * pDeviceNameCharacteristic,
+                        * pPassKeyCharacteristic; 
+
+static uint32_t passkey = 123456;
+static const char* deviceName = "ESP-AlarmBLE";
+
 //Libs para tratar dispositivo remoto, para implementar em versão futura
 //static BLEClient* pClient;
 // static BLEScan* pScan;
@@ -59,6 +71,12 @@ void vServerMode(void* pvParameters);
 //void vScanner(void* pvParameters);
 //void vDeviceFound(void* pvParameters);
 
+// esp_ble_io_cap_t iocap = ESP_IO_CAP_IO;
+// esp_ble_auth_req_t auth_req = ESP_LE_AUTH_BOND;
+// uint8_t key_size = 16;
+// uint8_t init_key = ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK;
+// uint8_t rsp_key = ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK;
+
 void setup() {
   Serial.begin(115200);
   //xTaskCreatePinnedToCore(vMainTask, "vMainTask", 10000, NULL, 1, NULL, 0);
@@ -66,7 +84,7 @@ void setup() {
 }
 
 void loop() {
-  delayMicroseconds(1000);
+  
 }
 
 static void notifyCallback(BLERemoteCharacteristic* pBLERemoteCharacteristic, uint8_t* pData, size_t length, bool isNotify) {
@@ -84,17 +102,48 @@ static void notifyCallback(BLERemoteCharacteristic* pBLERemoteCharacteristic, ui
 class ServerModeCallbacks: public BLEServerCallbacks{
   
   void onConnect(BLEServer* pserver) {
-    Serial.println("Server Mode: Connected");
-    //esp_ble_gap_stop_advertising();
-    //pAdvertising->stop();
-    //Serial.println("Advertising stopped");
+
+    if(ESP_GATTS_CONNECT_EVT){
+      Serial.println("Connecting..\n");
+    }
 
   }
 
   void onDisconnect(BLEServer* pserver) {
-    Serial.println("Server Mode: Disconnected");
-    //Serial.println("Advertising started");    
+    Serial.println("\n..Disconnected");
+    pAdvertising->start();   
   }  
+};
+
+class SecurityCallBacks : public BLESecurityCallbacks {
+
+	uint32_t onPassKeyRequest(){
+    
+	}
+	void onPassKeyNotify(uint32_t pass_key){
+
+        Serial.printf("Input the PassKey number:%d \n", pass_key);
+	}
+
+	bool onConfirmPIN(uint32_t pass_key){
+      // Serial.printf("The passkey YES/NO number:%d \n", pass_key);
+	    // vTaskDelay(5000);
+		return true;
+	}
+
+	bool onSecurityRequest(){
+      Serial.println("SecurityRequest");
+		return true;
+	}
+
+	void onAuthenticationComplete(esp_ble_auth_cmpl_t cmpl){
+      
+      if (cmpl.success){
+        Serial.println("Authorization completed.\n\nConnected!\n");
+        pAdvertising->stop();
+      }else
+        Serial.println("Authorization failed.\n\nNot connected!\n");
+  }
 };
 /**
 class ClientModeCallbacks: public BLEClientCallbacks{
@@ -229,6 +278,39 @@ class AddRemoveDeviceCallbacks: public BLECharacteristicCallbacks{
 
 };
 
+class DeviceNameCallbacks: public BLECharacteristicCallbacks{
+
+  void onRead(BLECharacteristic* pCharacteristic){
+    Serial.printf("Device Name: %s\n", deviceName);
+  }
+
+  void onWrite(BLECharacteristic* pCharacteristic){    
+        deviceName = pDeviceNameCharacteristic->getValue().c_str();
+        Serial.printf("PassKey setted to: %s\n", deviceName);
+        esp_ble_gap_set_device_name(deviceName);     
+  }
+};
+
+class PassKeyCallbacks: public BLECharacteristicCallbacks{
+
+  void onRead(BLECharacteristic* pCharacteristic){
+    Serial.printf("PassKey: %i\n", passkey);
+  }
+
+  void onWrite(BLECharacteristic* pCharacteristic){
+    uint32_t new_value = atoi(pPassKeyCharacteristic->getValue().c_str());
+
+    if(new_value > 99999 && new_value < 1000000){
+      Serial.print("PassKey setted to: ");
+      passkey = new_value; 
+      esp_ble_gap_set_security_param(ESP_BLE_SM_SET_STATIC_PASSKEY, &passkey, sizeof(uint32_t));   
+      Serial.println(passkey);
+    }else{      
+      Serial.printf("Value %d not allowed. Only 6 digit values!\n", new_value);
+    }
+  }
+};
+
 void vMainTask(void *pvParameters){
   xTaskCreate(vServerMode, "vServerMode", 10000, NULL, 1, &xServerMode_Handle);
   vTaskDelay(pdMS_TO_TICKS(5));
@@ -238,6 +320,7 @@ void vMainTask(void *pvParameters){
   //vTaskSuspend(xClientMode_Handle);
   
 }
+
 // Para implementar em versão futura
 // void vClientMode(void *pvParameters){
 
@@ -271,9 +354,11 @@ void vMainTask(void *pvParameters){
 
 void vServerMode(void* pvParameters){
 
-    BLEDevice::init("ESP-AlarmBLE");
+    BLEDevice::init(deviceName);
+    BLEDevice::setEncryptionLevel(ESP_BLE_SEC_ENCRYPT);
     pServer = BLEDevice::createServer();
     pServer->setCallbacks(new ServerModeCallbacks);
+    BLEDevice::setSecurityCallbacks(new SecurityCallBacks);
 
     pAlarmSystemService = pServer->createService(UUID_ALARM_SYSTEM_SERVICE);
     pGeneralStateCharacteristic = pAlarmSystemService->createCharacteristic(UUID_GENERAL_STATE_CHARACTERISTIC,
@@ -300,11 +385,23 @@ void vServerMode(void* pvParameters){
                                                             BLECharacteristic::PROPERTY_WRITE
                                                             );
 
+    pSettingsService = pServer->createService(UUID_SETTINGS_SERVICE);
+    pDeviceNameCharacteristic = pSettingsService->createCharacteristic(UUID_DEVICE_NAME_CHARACTERISTIC,    
+                                                            BLECharacteristic::PROPERTY_READ |
+                                                            BLECharacteristic::PROPERTY_WRITE
+                                                            );
+    pPassKeyCharacteristic = pSettingsService->createCharacteristic(UUID_PASS_KEY_CHARACTERISTIC,    
+                                                            BLECharacteristic::PROPERTY_READ |
+                                                            BLECharacteristic::PROPERTY_WRITE
+                                                            );
+
     pGeneralStateCharacteristic->setCallbacks(new GeneralCallbacks());
     pADXL345StateCharacteristic->setCallbacks(new ADXL345Callbacks());
     pAssaultDetectorStateCharacteristic->setCallbacks(new AssaultDetectorCallbacks());
     pBlinkCharacteristic->setCallbacks(new BlinkCallbacks());
     pSirenCharacteristic->setCallbacks(new SirenCallbacks());
+    pDeviceNameCharacteristic->setCallbacks(new DeviceNameCallbacks());
+    pPassKeyCharacteristic->setCallbacks(new PassKeyCallbacks());
 
 // Para implementar posteriormente ou em versão futura
     // pIgnitionPswdService = pServer->createService(UUID_IGNITION_PASSWORD_SERVICE);
@@ -335,6 +432,7 @@ void vServerMode(void* pvParameters){
     // pAddRemoveDeviceCharacteristic->setCallbacks(new AddRemoveDeviceCallbacks);
 
     pAlarmSystemService->start();
+    pSettingsService->start();
     // pIgnitionPswdService->start();
     // pAuthDevicesService->start();
 
@@ -346,6 +444,14 @@ void vServerMode(void* pvParameters){
     //pAdvertising->setMinPreferred(0x06);  // functions that help with iPhone connections issue
     pAdvertising->setMinPreferred(0x12);  
     pAdvertising->start();
+
+    BLESecurity* pSecurity = new BLESecurity();
+    esp_ble_gap_set_security_param(ESP_BLE_SM_SET_STATIC_PASSKEY, &passkey, sizeof(uint32_t));    
+	  pSecurity->setAuthenticationMode(ESP_LE_AUTH_REQ_SC_MITM_BOND);
+    pSecurity->setKeySize();
+	  pSecurity->setCapability(ESP_IO_CAP_OUT);
+	  pSecurity->setInitEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
+
     vTaskDelete(NULL);
 
 }
