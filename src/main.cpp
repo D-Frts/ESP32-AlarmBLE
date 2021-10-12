@@ -40,8 +40,8 @@ static BLECharacteristic* pGeneralStateCharacteristic,
                         * pSirenCharacteristic,
                         // * pFirstDigitCharacteristic,
                         // * pSecondDigitCharacteristic,
-                        * pDeviceIDCharacteristic,
-                        * pAddRemoveDeviceCharacteristic,
+                        //* pDeviceIDCharacteristic,
+                        //* pAddRemoveDeviceCharacteristic,
                         * pDeviceNameCharacteristic,
                         * pPassKeyCharacteristic; 
 
@@ -87,17 +87,17 @@ void loop() {
   
 }
 
-static void notifyCallback(BLERemoteCharacteristic* pBLERemoteCharacteristic, uint8_t* pData, size_t length, bool isNotify) {
-    /***
-    Serial.print("Notify callback for characteristic ");
-    Serial.print(pBLERemoteCharacteristic->getUUID().toString().c_str());
-    Serial.print(" of data length ");
-    Serial.println(length);
-    Serial.print("data: ");
-    Serial.println((char*)pData);
-    */
-   Serial.println("iTag button pressed");
-}
+// static void notifyCallback(BLERemoteCharacteristic* pBLERemoteCharacteristic, uint8_t* pData, size_t length, bool isNotify) {
+//     /***
+//     Serial.print("Notify callback for characteristic ");
+//     Serial.print(pBLERemoteCharacteristic->getUUID().toString().c_str());
+//     Serial.print(" of data length ");
+//     Serial.println(length);
+//     Serial.print("data: ");
+//     Serial.println((char*)pData);
+//     */
+//    Serial.println("iTag button pressed");
+// }
 
 class ServerModeCallbacks: public BLEServerCallbacks{
   
@@ -111,6 +111,7 @@ class ServerModeCallbacks: public BLEServerCallbacks{
 
   void onDisconnect(BLEServer* pserver) {
     Serial.println("\n..Disconnected");
+    //pServer->startAdvertising();
     pAdvertising->start();   
   }  
 };
@@ -118,7 +119,7 @@ class ServerModeCallbacks: public BLEServerCallbacks{
 class SecurityCallBacks : public BLESecurityCallbacks {
 
 	uint32_t onPassKeyRequest(){
-    
+    return 0;
 	}
 	void onPassKeyNotify(uint32_t pass_key){
 
@@ -139,10 +140,10 @@ class SecurityCallBacks : public BLESecurityCallbacks {
 	void onAuthenticationComplete(esp_ble_auth_cmpl_t cmpl){
       
       if (cmpl.success){
-        Serial.println("Authorization completed.\n\nConnected!\n");
+        Serial.println("Authorization granted.\nConnected!");
         pAdvertising->stop();
       }else
-        Serial.println("Authorization failed.\n\nNot connected!\n");
+        Serial.println("Authorization denied. Try again.\nNot connected!\n");
   }
 };
 /**
@@ -164,8 +165,14 @@ class GeneralCallbacks: public BLECharacteristicCallbacks{
   }
 
   void onWrite(BLECharacteristic* pCharacteristic){
-    Serial.print("General STATE: ");
-    Serial.println(pGeneralStateCharacteristic->getValue().c_str());  
+     
+    std::string received = pGeneralStateCharacteristic->getValue();
+    Serial.print("General STATE configured to: ");
+    if(received.at(0)){     //inserir função para gravar valor na memoria
+      Serial.println(true);
+    }else{ 
+      Serial.println(false);
+    }
   }  
 
 };
@@ -177,8 +184,15 @@ class ADXL345Callbacks: public BLECharacteristicCallbacks{
   }
 
   void onWrite(BLECharacteristic* pCharacteristic){
-    Serial.print("ADXL345 STATE: ");
-    Serial.println(pADXL345StateCharacteristic->getValue().c_str());  
+
+    std::string received = pADXL345StateCharacteristic->getValue();
+    Serial.print("ADXL345 STATE configured to: ");
+    if(received.at(0)){    //inserir função para gravar valor na memoria
+      Serial.println(true);
+    }else{
+ 
+      Serial.println(false);
+    }
   }
 };
 
@@ -190,17 +204,14 @@ class AssaultDetectorCallbacks: public BLECharacteristicCallbacks{
 
   void onWrite(BLECharacteristic* pCharacteristic){
 
-    Serial.print("Assault Detector STATE: ");
-    Serial.println(pAssaultDetectorStateCharacteristic->getValue().c_str());  
-
-
-    /**
-    String value = pMoveSensorCharacteristic->getValue().c_str();
-    String state = value.toInt() == 0 ? "Disable" : "Enable";
-    Serial.printf("Move Sensor: %s\n", state);
-    */
+    std::string received = pAssaultDetectorStateCharacteristic->getValue();
+    Serial.print("Assault Detector STATE configured to: ");
+    if(received.at(0)){     //inserir função para gravar valor na memoria
+      Serial.println(true);
+    }else{
+      Serial.println(false);
+    } 
   }
-
 };
 
 class BlinkCallbacks: public BLECharacteristicCallbacks{
@@ -210,8 +221,14 @@ class BlinkCallbacks: public BLECharacteristicCallbacks{
   }
 
   void onWrite(BLECharacteristic* pCharacteristic){
-    Serial.print("Blink STATE: ");
-    Serial.println(pBlinkCharacteristic->getValue().c_str());  
+
+    std::string received = pBlinkCharacteristic->getValue();
+    Serial.print("Blinker STATE configured to: ");
+    if(received.at(0)){     //inserir função para gravar valor na memoria
+      Serial.println(true);
+    }else{ 
+      Serial.println(false);
+    } 
   }
 };
 
@@ -222,10 +239,15 @@ class SirenCallbacks: public BLECharacteristicCallbacks{
   }
 
   void onWrite(BLECharacteristic* pCharacteristic){
-    Serial.print("Siren STATE: ");
-    Serial.println(pSirenCharacteristic->getValue().c_str()); 
-  }
 
+    std::string received = pSirenCharacteristic->getValue();
+    Serial.print("Siren STATE configured to: ");
+    if(received.at(0)){     //inserir função para gravar valor na memoria
+      Serial.println(true);
+    }else{
+      Serial.println(false);
+    }
+  }
 };
 /** 
 class FirstDigitCallbacks: public BLECharacteristicCallbacks{
@@ -252,41 +274,44 @@ class SecondDigitCallbacks: public BLECharacteristicCallbacks{
   }
 
 };
+
+// class DeviceIDCallbacks: public BLECharacteristicCallbacks{
+  
+//   void onRead(BLECharacteristic* pCharacteristic){
+//     Serial.println("Device ID Readed");
+//   }
+
+//   void onWrite(BLECharacteristic* pCharacteristic){
+//     Serial.print("Device ID: ");
+//     Serial.println(pDeviceIDCharacteristic->getValue().c_str());
+//   }
+// };
+
+// class AddRemoveDeviceCallbacks: public BLECharacteristicCallbacks{
+  
+//   void onRead(BLECharacteristic* pCharacteristic){
+//     Serial.println("Device ID Options Readed");
+//   }
+
+//   void onWrite(BLECharacteristic* pCharacteristic){
+//     Serial.print("Add/Remove Device: ");
+//     Serial.println(pAddRemoveDeviceCharacteristic->getValue().c_str());
+//   }
+
+// };
 **/
-class DeviceIDCallbacks: public BLECharacteristicCallbacks{
-  
-  void onRead(BLECharacteristic* pCharacteristic){
-    Serial.println("Device ID Readed");
-  }
-
-  void onWrite(BLECharacteristic* pCharacteristic){
-    Serial.print("Device ID: ");
-    Serial.println(pDeviceIDCharacteristic->getValue().c_str());
-  }
-};
-
-class AddRemoveDeviceCallbacks: public BLECharacteristicCallbacks{
-  
-  void onRead(BLECharacteristic* pCharacteristic){
-    Serial.println("Device ID Options Readed");
-  }
-
-  void onWrite(BLECharacteristic* pCharacteristic){
-    Serial.print("Add/Remove Device: ");
-    Serial.println(pAddRemoveDeviceCharacteristic->getValue().c_str());
-  }
-
-};
 
 class DeviceNameCallbacks: public BLECharacteristicCallbacks{
 
   void onRead(BLECharacteristic* pCharacteristic){
-    Serial.printf("Device Name: %s\n", deviceName);
+    Serial.printf("Current Device Name: %s\n", String(deviceName).c_str());
   }
 
-  void onWrite(BLECharacteristic* pCharacteristic){    
+  void onWrite(BLECharacteristic* pCharacteristic){
+
+        //std::string received = pDeviceNameCharacteristic->getValue().c_str();
         deviceName = pDeviceNameCharacteristic->getValue().c_str();
-        Serial.printf("PassKey setted to: %s\n", deviceName);
+        Serial.printf("Device Name configured to: %s\n", deviceName);
         esp_ble_gap_set_device_name(deviceName);     
   }
 };
@@ -294,14 +319,14 @@ class DeviceNameCallbacks: public BLECharacteristicCallbacks{
 class PassKeyCallbacks: public BLECharacteristicCallbacks{
 
   void onRead(BLECharacteristic* pCharacteristic){
-    Serial.printf("PassKey: %i\n", passkey);
+    Serial.printf("Current PassKey: %i\n", passkey);
   }
 
   void onWrite(BLECharacteristic* pCharacteristic){
     uint32_t new_value = atoi(pPassKeyCharacteristic->getValue().c_str());
 
     if(new_value > 99999 && new_value < 1000000){
-      Serial.print("PassKey setted to: ");
+      Serial.print("PassKey configured to: ");
       passkey = new_value; 
       esp_ble_gap_set_security_param(ESP_BLE_SM_SET_STATIC_PASSKEY, &passkey, sizeof(uint32_t));   
       Serial.println(passkey);
@@ -363,8 +388,9 @@ void vServerMode(void* pvParameters){
     pAlarmSystemService = pServer->createService(UUID_ALARM_SYSTEM_SERVICE);
     pGeneralStateCharacteristic = pAlarmSystemService->createCharacteristic(UUID_GENERAL_STATE_CHARACTERISTIC,
                                                             BLECharacteristic::PROPERTY_READ |
-                                                            BLECharacteristic::PROPERTY_WRITE|
-                                                            BLECharacteristic:: PROPERTY_NOTIFY
+                                                            BLECharacteristic::PROPERTY_WRITE |
+                                                            BLECharacteristic:: PROPERTY_NOTIFY |
+                                                            BLECharacteristic:: PROPERTY_INDICATE
                                                             );
     pGeneralStateCharacteristic->addDescriptor(new BLE2902());
     pADXL345StateCharacteristic = pAlarmSystemService->createCharacteristic(UUID_ADXL345_STATE_CHARACTERISTIC,
@@ -374,34 +400,51 @@ void vServerMode(void* pvParameters){
 
     pAssaultDetectorStateCharacteristic = pAlarmSystemService->createCharacteristic(UUID_ASSAULT_DETECTOR_STATE_CHARACTERISTIC,
                                                                 BLECharacteristic::PROPERTY_READ |
-                                                                BLECharacteristic::PROPERTY_WRITE
+                                                                BLECharacteristic::PROPERTY_WRITE |
+                                                                BLECharacteristic:: PROPERTY_NOTIFY |
+                                                                BLECharacteristic:: PROPERTY_INDICATE
                                                                 );
     pBlinkCharacteristic = pAlarmSystemService->createCharacteristic(UUID_BLINK_STATE_CHARACTERISTIC,
                                                             BLECharacteristic::PROPERTY_READ |
-                                                            BLECharacteristic::PROPERTY_WRITE
+                                                            BLECharacteristic::PROPERTY_WRITE |
+                                                            BLECharacteristic:: PROPERTY_NOTIFY |
+                                                            BLECharacteristic:: PROPERTY_INDICATE
                                                             );
     pSirenCharacteristic = pAlarmSystemService->createCharacteristic(UUID_SIREN_STATE_CHARACTERISTIC,
                                                             BLECharacteristic::PROPERTY_READ |
-                                                            BLECharacteristic::PROPERTY_WRITE
+                                                            BLECharacteristic::PROPERTY_WRITE |
+                                                            BLECharacteristic:: PROPERTY_NOTIFY |
+                                                            BLECharacteristic:: PROPERTY_INDICATE
                                                             );
 
     pSettingsService = pServer->createService(UUID_SETTINGS_SERVICE);
     pDeviceNameCharacteristic = pSettingsService->createCharacteristic(UUID_DEVICE_NAME_CHARACTERISTIC,    
                                                             BLECharacteristic::PROPERTY_READ |
-                                                            BLECharacteristic::PROPERTY_WRITE
+                                                            BLECharacteristic::PROPERTY_WRITE |
+                                                            BLECharacteristic:: PROPERTY_NOTIFY |
+                                                            BLECharacteristic:: PROPERTY_INDICATE
                                                             );
     pPassKeyCharacteristic = pSettingsService->createCharacteristic(UUID_PASS_KEY_CHARACTERISTIC,    
                                                             BLECharacteristic::PROPERTY_READ |
-                                                            BLECharacteristic::PROPERTY_WRITE
+                                                            BLECharacteristic::PROPERTY_WRITE |
+                                                            BLECharacteristic:: PROPERTY_NOTIFY |
+                                                            BLECharacteristic:: PROPERTY_INDICATE
                                                             );
-
-    pGeneralStateCharacteristic->setCallbacks(new GeneralCallbacks());
-    pADXL345StateCharacteristic->setCallbacks(new ADXL345Callbacks());
-    pAssaultDetectorStateCharacteristic->setCallbacks(new AssaultDetectorCallbacks());
-    pBlinkCharacteristic->setCallbacks(new BlinkCallbacks());
-    pSirenCharacteristic->setCallbacks(new SirenCallbacks());
-    pDeviceNameCharacteristic->setCallbacks(new DeviceNameCallbacks());
-    pPassKeyCharacteristic->setCallbacks(new PassKeyCallbacks());
+    uint32_t pattern_value = 0;
+    pGeneralStateCharacteristic->setCallbacks(new GeneralCallbacks);
+    pGeneralStateCharacteristic->setValue(pattern_value);
+    pADXL345StateCharacteristic->setCallbacks(new ADXL345Callbacks);
+    pADXL345StateCharacteristic->setValue(pattern_value);
+    pAssaultDetectorStateCharacteristic->setCallbacks(new AssaultDetectorCallbacks);
+    pAssaultDetectorStateCharacteristic->setValue(pattern_value);
+    pBlinkCharacteristic->setCallbacks(new BlinkCallbacks);
+    pBlinkCharacteristic->setValue(pattern_value);
+    pSirenCharacteristic->setCallbacks(new SirenCallbacks);
+    pSirenCharacteristic->setValue(pattern_value);
+    pDeviceNameCharacteristic->setCallbacks(new DeviceNameCallbacks);
+    pDeviceNameCharacteristic->setValue((std::string)deviceName);
+    pPassKeyCharacteristic->setCallbacks(new PassKeyCallbacks);    
+    pPassKeyCharacteristic->setValue("123456");
 
 // Para implementar posteriormente ou em versão futura
     // pIgnitionPswdService = pServer->createService(UUID_IGNITION_PASSWORD_SERVICE);
@@ -438,11 +481,13 @@ void vServerMode(void* pvParameters){
 
     pAdvertising = pServer->getAdvertising();
     pAdvertising->addServiceUUID(UUID_ALARM_SYSTEM_SERVICE);
+    pAdvertising->addServiceUUID(UUID_SETTINGS_SERVICE);
     //pAdvertising->addServiceUUID(UUID_IGNITION_PASSWORD_SERVICE);
     //pAdvertising->addServiceUUID(UUID_AUTH_DEVICES_SERVICE);
     pAdvertising->setScanResponse(true);
-    //pAdvertising->setMinPreferred(0x06);  // functions that help with iPhone connections issue
+    pAdvertising->setMinPreferred(0x06);  // functions that help with iPhone connections issue
     pAdvertising->setMinPreferred(0x12);  
+    pAdvertising->setAppearance(ESP_BLE_APPEARANCE_UNKNOWN);
     pAdvertising->start();
 
     BLESecurity* pSecurity = new BLESecurity();
