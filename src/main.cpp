@@ -12,13 +12,13 @@
 	#define INCLUDE_xTaskGetCurrentTaskHandle 1
 #endif
 
-#define IGNITION_PIN 15 
+#define IGNITION_PIN 23 
 #define IGNITION_BLOCK_PIN 2 
 #define BLINK_PIN_1 16 
 #define BLINK_PIN_2 17
-#define SIREN_PIN 4 
+#define SIREN_PIN 4
 
-#define ACCEL_TOLERANCE_MARGIN 5
+#define ACCEL_TOLERANCE_MARGIN 15
 
 #define UUID_ALARM_SYSTEM_SERVICE "c1715fe0-c403-4b5f-aa02-63358a2a8a3d"
 #define UUID_GENERAL_STATE_CHARACTERISTIC "c1715fe1-c403-4b5f-aa02-63358a2a8a3d"
@@ -48,9 +48,9 @@ static const char* nameSpace = "settings";
 // Atribui uma ID ao sensor para comunicação I2C
 Adafruit_ADXL345_Unified adxl345 = Adafruit_ADXL345_Unified(12345); 
 
-static eTaskState vInputsMonitor_state;
-static eTaskState vAlarmBlock_state;
-static eTaskState vAlarmTriggered_state;
+
+static eTaskState vAlarmBlock_state = eReady;
+static eTaskState vAlarmTriggered_state = eReady;
 
 
 static std::string received_general;
@@ -60,12 +60,12 @@ static std::string  received_siren;
 static std::string received_deviceName;
 static std::string received_passkey;
 
-static float alarmOFF_adxl345_axis[3]; //pos[0] = eixo X, pos[1] = eixo Y, pos[2] = eixo Z
-static float alarmON_adxl345_axis[3];
+static int alarmOFF_adxl345_axis[3]; //pos[0] = eixo X, pos[1] = eixo Y, pos[2] = eixo Z
+static int alarmON_adxl345_axis[3];
 
 static boolean ignitionState;
-static boolean ignBlock;
-static boolean adxl345_trigger;
+static boolean ignBlock = false;
+static boolean adxl345_trigger = false;
 static boolean alarm_status_on;
 static boolean alarm_adxl345_on;
 static boolean alarm_blinkers_on;
@@ -74,7 +74,6 @@ static const char* alarm_name;
 static uint32_t alarm_passkey;
 
 static boolean last_state_retrived;
-static boolean gpio_state_saved;
 static boolean adxl345_found;
 
 SemaphoreHandle_t xMutex;
@@ -103,6 +102,7 @@ void setup() {
   pinMode(IGNITION_BLOCK_PIN, OUTPUT);
   pinMode(BLINK_PIN_1, OUTPUT);
   pinMode(BLINK_PIN_2, OUTPUT);
+  pinMode(SIREN_PIN, OUTPUT);
   xMutex = xSemaphoreCreateMutex();
   if(xMutex != NULL){
     Serial.println("Mutex created");
@@ -111,6 +111,7 @@ void setup() {
     vTaskDelay(pdMS_TO_TICKS(100));
     if(last_state_retrived && adxl345_found){
       xTaskCreatePinnedToCore(vServerBLE, "vServerBLE", 4096, NULL, 5, &x_ServerBLE_handler, 0); 
+      vTaskDelay(pdMS_TO_TICKS(1000));
       xTaskCreatePinnedToCore(vInputsMonitor, "vInputsMonitor", 4096, NULL, 5, &x_InputsMonitor_handler, 1);
       xTaskCreatePinnedToCore(vAlarmMonitor, "vAlarmMonitor", 4096, NULL, 5, &x_AlarmMonitor_handler, 1);
     }
@@ -321,17 +322,17 @@ void StorageValue(const char* name_space, const char* key, void* value, boolean 
     std::string _value = *(std::string*)value;
     if(name_space_init){      
       storage.putString(key, _value.c_str());
-      Serial.printf("value <%s> saved on %s\n", _value.c_str(), key);
+      Serial.printf("\nvalue <%s> saved on %s\n", _value.c_str(), key);
     }else{
-      Serial.printf("value <%s>  not saved on %s\n", _value.c_str(), key);
+      Serial.printf("\nvalue <%s>  not saved on %s\n", _value.c_str(), key);
     }  
   }else{
-    boolean _value = (boolean)value;
+    int _value = (int)value;
     if(name_space_init){
-      storage.putBool(key, _value);
-      Serial.printf("value <%d> saved on %s\n", _value, key);
+      storage.putInt(key, _value);
+      Serial.printf("\nvalue <%d> saved on %s\n", _value, key);
     }else{
-      Serial.printf("value <%d>  not saved on %s\n", _value, key);
+      Serial.printf("\nvalue <%d>  not saved on %s\n", _value, key);
     }
   }
   storage.end();
@@ -522,7 +523,10 @@ void vRetrieveLastState(void* pvParameters){
     received_siren = storage.getString("siren", "").c_str();
     received_deviceName = storage.getString("deviceName", "AlarmBLE-TCC").c_str();
     received_passkey = storage.getString("passkey", "123456").c_str();
-    ignBlock = storage.getBool("ignBlock", false);
+    ignBlock = storage.getInt("ignBlock", 0);
+    alarmON_adxl345_axis[0] = storage.getInt("axis-x", 0) == 0 ? adxl345.getX() : storage.getInt("axis-x");
+    alarmON_adxl345_axis[1] = storage.getInt("axis-y", 0) == 0 ? adxl345.getY() : storage.getInt("axis-y");
+    alarmON_adxl345_axis[2] = storage.getInt("axis-z", 0) == 0 ? adxl345.getZ() : storage.getInt("axis-z");
     storage.end();
 
     alarm_status_on = received_general == "" ? false : received_general.at(0) ? true : false;
@@ -534,10 +538,10 @@ void vRetrieveLastState(void* pvParameters){
 
     last_state_retrived = true;
     Serial.println("Last Alarm State retrived");
-    Serial.printf("General State: <%s> <%d>\n", received_general.c_str(), alarm_status_on);
-    Serial.printf("Move Sensor State: <%s> <%d>\n", received_adxl345.c_str(), alarm_adxl345_on);
-    Serial.printf("Blinkers Option State: <%s> <%d>\n", received_blinkers.c_str(), alarm_blinkers_on);
-    Serial.printf("Siren Option State: <%s> <%d>\n",received_siren.c_str(), alarm_siren_on);
+    Serial.printf("Alarm State: <%d>\n", alarm_status_on);
+    Serial.printf("Move Sensor State: <%d>\n", alarm_adxl345_on);
+    Serial.printf("Blinkers Option State: <%d>\n", alarm_blinkers_on);
+    Serial.printf("Siren Option State: <%d>\n", alarm_siren_on);
     Serial.printf("Alarm Name: %s\n", alarm_name);
     Serial.printf("Alarm PassKey: %d\n", alarm_passkey);
     Serial.printf("Ignition Block State: %d\n", ignBlock);
@@ -550,128 +554,117 @@ void vRetrieveLastState(void* pvParameters){
   vTaskDelete(NULL);
 }
 
-void vSaveGpioState(void* pvParameters){
-
-  xSemaphoreTake(xMutex, portMAX_DELAY);
-    if(storage.begin(nameSpace)){
-      storage.putBool("ignBlock", ignBlock);
-      storage.end();
-
-      gpio_state_saved = true;
-      Serial.println("Current Ingnition Blocker State saved");
-    }else{
-      gpio_state_saved = false;
-      Serial.println("Current Ingnition Blocker State not saved");
-    }
-  xSemaphoreGive(xMutex);
-  vTaskDelete(NULL);
-}
-
 void vInputsMonitor(void* pvParameters){
 
   
   Serial.printf("Task vInputsMonitor assigned to core: %d\n", xPortGetCoreID());
 
-  float axis_diff[3]; // valores de diferença dos eixos x, y e z para as posições 0, 1 e 2 respectivamente
-
+  boolean alarm_current, alarm_last;
+  int axis_diff[3]; // valores de diferença dos eixos x, y e z para as posições 0, 1 e 2 respectivamente
+  xSemaphoreTake(xMutex, portMAX_DELAY);
+  alarm_last = alarm_current = alarm_status_on;
+  xSemaphoreGive(xMutex);
+  
   while(true){ //enquanto o alarme estiver desligado os dados do sensor de movimento são monitorados
     xSemaphoreTake(xMutex, portMAX_DELAY);
-    vInputsMonitor_state = eRunning;
-    boolean alarmOnOff = alarm_status_on;
+    alarm_current = alarm_status_on;
+    ignitionState = digitalRead(IGNITION_PIN);
     xSemaphoreGive(xMutex);   
-    if(!alarmOnOff){
       for(int i = 0; i < 3; i++){
         alarmOFF_adxl345_axis[i] = i == 0 ? adxl345.getX(): i == 1 ? adxl345.getY() : adxl345.getZ();
-        Serial.printf("%.1f", alarmOFF_adxl345_axis[i]);
-        Serial.print("    ");        
       }
-      Serial.println();
-      vTaskDelay(pdMS_TO_TICKS(1000));
-            
-    }else{
-      break;
-    }    
-  }
-  /**
-   * quando o alarme muda de estado para ativado, as posições de quando estava desativado são gravadas para comparação
-   */
-  for(int i=0; i < 3; i++){ 
-    alarmON_adxl345_axis[i] = alarmOFF_adxl345_axis[i];
-    Serial.printf("%.1f-->%.1f", alarmOFF_adxl345_axis[i], alarmON_adxl345_axis[i]);
-    Serial1.print("   ");
-  }
-  Serial.println();
-  /**
-   * enquanto o alarme estiver ativado o estado da ignição será monitorado 
-   * junto com a diferença de valores do sensor de movimento do momento em que o alarme foi ativado com o atual
-   */
-  while (true){ 
-    xSemaphoreTake(xMutex, portMAX_DELAY);
-    vInputsMonitor_state = eRunning;
-    boolean alarmOnOff = alarm_status_on;
-    xSemaphoreGive(xMutex);
-    if(alarmOnOff){
-      xSemaphoreTake(xMutex, portMAX_DELAY);
-      ignitionState = (boolean)digitalRead(IGNITION_PIN);
-      xSemaphoreGive(xMutex);
-      for(int i = 0; i < 3; i++){      
-        alarmOFF_adxl345_axis[i] = i == 0 ? adxl345.getX(): i == 1 ? adxl345.getY() : adxl345.getZ();
-        axis_diff[i] = abs(alarmON_adxl345_axis[i] - alarmOFF_adxl345_axis[i]);
-        Serial.printf("%.1f<-->%.1f = %.1f", alarmON_adxl345_axis[i], alarmOFF_adxl345_axis[i], axis_diff[i]);
-        Serial.print("    ");
-        if(axis_diff[i] > ACCEL_TOLERANCE_MARGIN){ // se a diferença entre o valor da posição do eixo atual com o anterior  
-          Serial.printf("|%.1f - %1f| = %1f", alarmON_adxl345_axis[i], alarmOFF_adxl345_axis[i], axis_diff[i]);
-          Serial.printf("   TM(%d)\n", ACCEL_TOLERANCE_MARGIN);
-          adxl345_trigger = true;                  // for maior do que a tolerada,  a flag do gatilho do sensor é ativado
+      /**
+       * quando o alarme muda de estado para ativado, as posições de quando estava desativado são gravadas para comparação
+       */
+      if(alarm_current != alarm_last){
+        if(alarm_current){
+          for(int i=0; i < 3; i++){ 
+            alarmON_adxl345_axis[i] = alarmOFF_adxl345_axis[i];
+            Serial.printf("OFF(%d)--->ON(%d)", alarmOFF_adxl345_axis[i], alarmON_adxl345_axis[i]);
+            Serial1.print("   ");
+          }
+          Serial.println();
+          storage.begin(nameSpace, false);
+          storage.putInt("axis-x", alarmON_adxl345_axis[0]);
+          storage.putInt("axis-y", alarmON_adxl345_axis[1]);
+          storage.putInt("axis-z", alarmON_adxl345_axis[2]);
+          storage.end();
+          Serial.println("\naxis readings saved");
+          alarm_last = alarm_current;
         }else{
-          Serial.printf("   TM(%d)\n", ACCEL_TOLERANCE_MARGIN);
+          alarm_last = alarm_current;
+        }
+      }else if(alarm_current){
+        for(int i = 0; i < 3; i++){      
+          axis_diff[i] = abs(alarmON_adxl345_axis[i] - alarmOFF_adxl345_axis[i]);
+          if(axis_diff[i] > ACCEL_TOLERANCE_MARGIN){ 
+            Serial.printf("|(%d) - (%d)| = %d", alarmON_adxl345_axis[i], alarmOFF_adxl345_axis[i], axis_diff[i]);
+            Serial.printf("   > Tolerance(%d)\n", ACCEL_TOLERANCE_MARGIN);
+            xSemaphoreTake(xMutex, portMAX_DELAY);
+            adxl345_trigger = true;
+            xSemaphoreGive(xMutex); 
+          }
         }
       }
-      
-      vTaskDelay(pdMS_TO_TICKS(1000));      
-    }else{
-      xSemaphoreTake(xMutex, portMAX_DELAY);
-      vInputsMonitor_state = eReady;
-      xSemaphoreGive(xMutex);
-      break;
-    }
-    
-  } 
-  Serial.println("vInputsMonitor terminated");  
+      vTaskDelay(pdMS_TO_TICKS(1000));
+  }     
   vTaskDelete(NULL);
 }
 
 void vAlarmMonitor(void* pvParameters){
 
   Serial.printf("Task vAlarmMonitor assigned to core: %d\n", xPortGetCoreID());
+  boolean alarm_current, alarm_last, isIgnBlocked, ignition_on, move_sensor_on, move_sensor_trigger;
+  eTaskState alarmTriggered;
+  xSemaphoreTake(xMutex, portMAX_DELAY);
+  alarm_last = alarm_current = alarm_status_on;
+  xSemaphoreGive(xMutex);
 
   while(true){
+    // ignition_on = digitalRead(IGNITION_PIN);
     xSemaphoreTake(xMutex, portMAX_DELAY);
-    boolean alarmOnOff = alarm_status_on;
-    boolean isIgnBlocked = ignBlock;
-    boolean ignition_on = ignitionState;
-    boolean move_sensor_on = alarm_adxl345_on;
-    boolean move_sensor_trigger = adxl345_trigger;
-    eTaskState alarmBlock = vAlarmBlock_state;
-    eTaskState inputsMonitor = vInputsMonitor_state;
+    alarm_current = alarm_status_on;
+    Serial.printf("Alarm status: %d\n", alarm_current);
+    isIgnBlocked = ignBlock;
+    Serial.printf("Ignition Block: %d\n", isIgnBlocked);
+    ignition_on = ignitionState;
+    Serial.printf("Ignition status: %d\n", ignition_on);
+    move_sensor_on = alarm_adxl345_on;
+    Serial.printf("Move Sensor status: %d\n", move_sensor_on);
+    move_sensor_trigger = adxl345_trigger;
+    Serial.printf("Move Sensor trigger: %d\n", move_sensor_trigger);
+    alarmTriggered = vAlarmTriggered_state;
+    Serial.printf("AlarmTriggered state: %d\n\n", alarmTriggered);
     xSemaphoreGive(xMutex);
+    vTaskDelay(pdMS_TO_TICKS(1));
 
-    if(isIgnBlocked && (alarmBlock != eRunning)){
-      xTaskCreatePinnedToCore(vAlarmBlock, "vAlarmBlock", 4096, NULL, 5, &x_AlarmBlock_handler, 1);
-      Serial.printf("Task vAlarmBlock initiated\n");
+    if(alarm_current != alarm_last){
+      xTaskCreatePinnedToCore(vAlarmONOFF, "vAlarmONOFF", 4096, NULL, 5, NULL, 1);
+      alarm_last = alarm_current;
     }
 
-    if(alarmOnOff && (ignition_on || (move_sensor_on && move_sensor_trigger))){
-      if(vAlarmBlock_state != eRunning){
+    if(isIgnBlocked && (alarmTriggered != eRunning)){
+      xTaskCreatePinnedToCore(vAlarmTriggered, "vAlarmTriggered", 4096, NULL, 5, &x_AlarmTriggered_handler, 1);
+      Serial.printf("Task vAlarmTriggered initiated\n");
+      xTaskCreatePinnedToCore(vAlarmBlock, "vAlarmBlock", 4096, NULL, 5, &x_AlarmBlock_handler, 1);
+    }
+
+    if(alarm_current && (digitalRead(IGNITION_PIN) || (move_sensor_on && move_sensor_trigger))){
+      Serial.printf("AlarmTriggered state: %d\n", vAlarmBlock_state);
+      if(alarmTriggered != eRunning){
         xTaskCreatePinnedToCore(vAlarmBlock, "vAlarmBlock", 4096, NULL, 5, &x_AlarmBlock_handler, 1);
+        xTaskCreatePinnedToCore(vAlarmTriggered, "vAlarmTriggered", 4096, NULL, 5, &x_AlarmTriggered_handler, 1);
         Serial.printf("Task vAlarmBlock initiated\n");
       }  
-    }else if(!alarmOnOff && (inputsMonitor != eRunning)){
-      Serial.printf("vInputsMonitor State = %d\n",eTaskGetState(x_InputsMonitor_handler));
-      xTaskCreatePinnedToCore(vInputsMonitor, "vInputsMonitor", 4096, NULL, 5, &x_InputsMonitor_handler, 1);
-      Serial.printf("Task vInputsMonitor initiated\n");
+    }else if(!alarm_current && (alarmTriggered == eRunning)){
+      vTaskDelete(x_AlarmTriggered_handler);
+      xSemaphoreTake(xMutex, portMAX_DELAY);
+      vAlarmTriggered_state = eDeleted;
+      adxl345_trigger = false;
+      xSemaphoreGive(xMutex);
+      xTaskCreatePinnedToCore(vAlarmBlock, "vAlarmBlock", 4096, NULL, 5, &x_AlarmBlock_handler, 1);
     }
-
+    vTaskDelay(pdMS_TO_TICKS(1000));
   }
   vTaskDelete(NULL);
 }
@@ -679,40 +672,28 @@ void vAlarmMonitor(void* pvParameters){
 void vAlarmBlock(void* pvParameters){
 
   Serial.printf("Task vAlarmBlock assigned to core: %d\n", xPortGetCoreID());
-
   xSemaphoreTake(xMutex, portMAX_DELAY);
-  vAlarmBlock_state = eRunning;
+  boolean alarm_current = alarm_status_on;
+  xSemaphoreGive(xMutex);
+  vTaskDelay(pdMS_TO_TICKS(1));
+
+  if(alarm_current){
+  xSemaphoreTake(xMutex, portMAX_DELAY);
   ignBlock = true;                                              
   StorageValue(nameSpace, "ignBlock", &ignBlock, false); //grava o valor do estado do bloqueio da ingnição
   digitalWrite(IGNITION_BLOCK_PIN, HIGH);
+  Serial.println("Ignition Blocked");
   xSemaphoreGive(xMutex);
-  Serial.println("Alarm triggered");
-
-  while (true){
-    xSemaphoreTake(xMutex, portMAX_DELAY);
-    boolean alarmOnOff = alarm_status_on;
-    eTaskState alarmTriggered = vAlarmTriggered_state;
-    xSemaphoreGive(xMutex);
-    if(alarmOnOff && (alarmTriggered != eRunning)){                                 // se o alarme estiver ligado e a task vAlarmTriggered não estiver rodando
-      xTaskCreatePinnedToCore(vAlarmTriggered, "vAlarmTriggered", 4096, NULL, 5, &x_AlarmTriggered_handler, 1); // cria a task no core 1
-    }else if (!alarmOnOff && (alarmTriggered == eRunning)){                         // se o alarme for desativado e a task vAlarmTriggered estiver rodando
-      vTaskDelete(x_AlarmTriggered_handler);                                        // deleta a task vAlarmTriggered
-    xSemaphoreTake(xMutex, portMAX_DELAY);
-    vAlarmTriggered_state = eDeleted;                                               // altera o estado da task
-    Serial.println("vAlarmTriggered terminated");
-    xSemaphoreGive(xMutex);                                                         
-      xTaskCreatePinnedToCore(vAlarmONOFF, "vAlarmONOFF", 4096, NULL, 5, NULL, 1);  // chama a task vAlarmONOFF para indicar que o alarme foi desativado
-      break;
-    }
+  }else{
+     xSemaphoreTake(xMutex, portMAX_DELAY);
+    ignBlock = false;
+    StorageValue(nameSpace, "ignBlock", &ignBlock, false);
+    digitalWrite(IGNITION_BLOCK_PIN, LOW);
+    Serial.println("Ignition Unblocked");
+    xSemaphoreGive(xMutex);   
   }
-
-  xSemaphoreTake(xMutex, portMAX_DELAY);
-  ignBlock = false;
-  StorageValue(nameSpace, "ignBlock", &ignBlock, false);
-  digitalWrite(IGNITION_BLOCK_PIN, LOW);
-  vAlarmBlock_state = eReady;
-  xSemaphoreGive(xMutex);
   Serial.println("vAlarmBlock terminated");
+  vAlarmBlock_state = eDeleted;
   vTaskDelete(NULL);
 }
 
@@ -721,12 +702,12 @@ void vAlarmONOFF(void* pvParameters){
   Serial.printf("Task vAlarmONOFF assigned to core: %d\n", xPortGetCoreID());
 
   xSemaphoreTake(xMutex, portMAX_DELAY);
-  boolean alarmOnOff = alarm_status_on;
+  boolean alarm_current = alarm_status_on;
   boolean with_blinkers = alarm_blinkers_on;
   boolean with_siren = alarm_siren_on;
   xSemaphoreGive(xMutex);
-
-  if(alarmOnOff && with_blinkers && with_siren){          // soa a buzina e pisca a setas 1 vez indicando alarme ativado
+  vTaskDelay(pdMS_TO_TICKS(1));
+  if(alarm_current && with_blinkers && with_siren){          // soa a buzina e pisca a setas 1 vez indicando alarme ativado
     Serial.println("1 Siren - 1 Blink --> Alarm Activated");
     digitalWrite(SIREN_PIN, HIGH);
     digitalWrite(BLINK_PIN_1, HIGH);
@@ -737,9 +718,9 @@ void vAlarmONOFF(void* pvParameters){
     digitalWrite(BLINK_PIN_2, LOW);
     
     vTaskDelete(NULL);
-  }else if(!alarmOnOff && with_blinkers && with_siren){   // soa a buzina e pisca as setas 2 vezes indicando alarme desativado
+  }else if(!alarm_current && with_blinkers && with_siren){   // soa a buzina e pisca as setas 2 vezes indicando alarme desativado
+    Serial.println("2 Sirens - 2 Blinks --> Alarm Deactivated");
     for(int i = 0; i< 2; i++){
-      Serial.println("2 Sirens - 2 Blinks --> Alarm Deactivated");
       digitalWrite(SIREN_PIN, HIGH);
       digitalWrite(BLINK_PIN_1, HIGH);
       digitalWrite(BLINK_PIN_2, HIGH);
@@ -752,14 +733,14 @@ void vAlarmONOFF(void* pvParameters){
     vTaskDelete(NULL);
   }
   
-  if(alarmOnOff && !with_blinkers && with_siren){         // soa apenas a buzina 1 vez indicando alarme ativado
+  if(alarm_current && !with_blinkers && with_siren){         // soa apenas a buzina 1 vez indicando alarme ativado
     Serial.println("1 Siren - (OFF) Blink --> Alarm Activated");
     digitalWrite(SIREN_PIN, HIGH);
     vTaskDelay(pdMS_TO_TICKS(300));
     digitalWrite(SIREN_PIN, LOW);
     
     vTaskDelete(NULL);
-  }else if(!alarmOnOff && !with_blinkers && with_siren){  // soa apenas a buzina 2 vezes indicando alarme desativado
+  }else if(!alarm_current && !with_blinkers && with_siren){  // soa apenas a buzina 2 vezes indicando alarme desativado
     Serial.println("2 Sirens - (OFF) Blink --> Alarm Deactivated");
     for(int i = 0; i< 2; i++){
       digitalWrite(SIREN_PIN, HIGH);
@@ -770,7 +751,7 @@ void vAlarmONOFF(void* pvParameters){
     vTaskDelete(NULL);
   }
 
-  if(alarmOnOff && with_blinkers && !with_siren){         // pisca apenas as setas 1 vez indicando alarme ativado
+  if(alarm_current && with_blinkers && !with_siren){         // pisca apenas as setas 1 vez indicando alarme ativado
     Serial.println("(OFF) Siren - 1 Blink --> Alarm Activated");
     digitalWrite(BLINK_PIN_1, HIGH);
     digitalWrite(BLINK_PIN_2, HIGH);
@@ -779,7 +760,7 @@ void vAlarmONOFF(void* pvParameters){
     digitalWrite(BLINK_PIN_2, LOW);
     
     vTaskDelete(NULL);
-  }else if(!alarmOnOff && with_blinkers && !with_siren){  // pisca apenas as setas 2 vezes indicando alarme desativado
+  }else if(!alarm_current && with_blinkers && !with_siren){  // pisca apenas as setas 2 vezes indicando alarme desativado
     Serial.println("(OFF) Siren - 2 Blinks --> Alarm Deactivated");
     for(int i = 0; i< 2; i++){
       digitalWrite(BLINK_PIN_1, HIGH);
@@ -789,6 +770,14 @@ void vAlarmONOFF(void* pvParameters){
       digitalWrite(BLINK_PIN_2, LOW);
       vTaskDelay(pdMS_TO_TICKS(150));
     }
+    vTaskDelete(NULL);
+  }
+  
+  if(alarm_current && !with_blinkers && !with_siren){         // atva o alarme silenciosamente
+    Serial.println("(OFF) Siren - (OFF) Blink --> Alarm Activated");
+    vTaskDelete(NULL);
+  }else if(!alarm_current && !with_blinkers && !with_siren){  // desatva o alarme silenciosamente
+    Serial.println("(OFF) Siren - (OFF) Blinks --> Alarm Deactivated");
     vTaskDelete(NULL);
   }
 
@@ -802,7 +791,8 @@ void vAlarmTriggered(void* pvParameters){ //task ao iniciada se manterá rodando
   xSemaphoreGive(xMutex);
 
   int count_sec = 0;                    // contador de segundos 
-  Serial.print("Alarm buzzing and blinking ");            
+  Serial.print("Alarm buzzing and blinking "); 
+  vTaskDelay(pdMS_TO_TICKS(1));           
   while(true){
      
     for(int i = 0; i < 2; i++){       //soa a buzina e pisca as setas durante 500ms(250ms ON, 250ms OFF) 2 vezes totalizando 1s 
@@ -814,17 +804,16 @@ void vAlarmTriggered(void* pvParameters){ //task ao iniciada se manterá rodando
       digitalWrite(BLINK_PIN_1, LOW);
       digitalWrite(BLINK_PIN_2, LOW);
       vTaskDelay(pdMS_TO_TICKS(250));
-      Serial.print(".");
-      count_sec++;                    // incrementa o contador a cada segundo
     }
+    count_sec++;                    // incrementa o contador a cada segundo
     if(count_sec == 120){             // ao totalizar 2 min, fica 30s em silêncio
       count_sec = 0;
-      Serial.printf("\nWaiting 30s in silence..");
+      Serial.printf("\nWaiting 30s in silence..\n");
       for(int i = 0; i<30; i++){
-        Serial.printf(" %i", i+1);
+        Serial.printf("%i\n", i+1);
         vTaskDelay(pdMS_TO_TICKS(1000));
       }      
-      Serial.print("\nAlarm buzzing and blinking ");
+      Serial.print("\nAlarm buzzing and blinking again\n");
     }
   }
   vTaskDelete(NULL);
