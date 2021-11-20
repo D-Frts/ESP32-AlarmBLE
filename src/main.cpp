@@ -21,11 +21,12 @@
 #define ACCEL_TOLERANCE_MARGIN 15
 
 #define UUID_ALARM_SYSTEM_SERVICE "c1715fe0-c403-4b5f-aa02-63358a2a8a3d"
-#define UUID_GENERAL_STATE_CHARACTERISTIC "c1715fe1-c403-4b5f-aa02-63358a2a8a3d"
+#define UUID_ALARM_STATE_CHARACTERISTIC "c1715fe1-c403-4b5f-aa02-63358a2a8a3d"
 #define UUID_ADXL345_STATE_CHARACTERISTIC "c1715fe2-c403-4b5f-aa02-63358a2a8a3d"
-#define UUID_ASSAULT_DETECTOR_STATE_CHARACTERISTIC "c1715fe3-c403-4b5f-aa02-63358a2a8a3d"
-#define UUID_BLINK_STATE_CHARACTERISTIC "c1715fe4-c403-4b5f-aa02-63358a2a8a3d"
-#define UUID_SIREN_STATE_CHARACTERISTIC "c1715fe5-c403-4b5f-aa02-63358a2a8a3d"
+#define UUID_BLINK_STATE_CHARACTERISTIC "c1715fe3-c403-4b5f-aa02-63358a2a8a3d"
+#define UUID_SIREN_STATE_CHARACTERISTIC "c1715fe4-c403-4b5f-aa02-63358a2a8a3d"
+#define UUID_ASSAULT_DETECTOR_STATE_CHARACTERISTIC "c1715fe5-c403-4b5f-aa02-63358a2a8a3d"
+
 
 #define UUID_SETTINGS_SERVICE "c0940420-da0b-4614-b657-b7edbf7c63c7"
 #define UUID_DEVICE_NAME_CHARACTERISTIC "c0940421-da0b-4614-b657-b7edbf7c63c7"
@@ -360,46 +361,51 @@ void vServerBLE(void* pvParameters){
 
     // cria caracteristica General State
     pGeneralStateCharacteristic = pAlarmSystemService->createCharacteristic(
-      UUID_GENERAL_STATE_CHARACTERISTIC, 
+      UUID_ALARM_STATE_CHARACTERISTIC, 
       BLECharacteristic:: PROPERTY_WRITE |
-      BLECharacteristic:: PROPERTY_READ |
-      BLECharacteristic:: PROPERTY_NOTIFY |
-      BLECharacteristic:: PROPERTY_INDICATE);
-    Serial.println("  -Characteristic General State created");
+      BLECharacteristic:: PROPERTY_READ 
+      // BLECharacteristic:: PROPERTY_NOTIFY |
+      // BLECharacteristic:: PROPERTY_INDICATE
+      );
+    Serial.println("  -Characteristic Alarm State created");
     // cria caracteristica ADXL345 para o sensor de movimento
     pADXL345StateCharacteristic = pAlarmSystemService->createCharacteristic(
       UUID_ADXL345_STATE_CHARACTERISTIC,
       BLECharacteristic:: PROPERTY_WRITE |
-      BLECharacteristic:: PROPERTY_READ |
-      BLECharacteristic:: PROPERTY_NOTIFY |
-      BLECharacteristic:: PROPERTY_INDICATE);
-    Serial.println("  -Characteristic ADXL345 State created");
+      BLECharacteristic:: PROPERTY_READ 
+      // BLECharacteristic:: PROPERTY_NOTIFY |
+      // BLECharacteristic:: PROPERTY_INDICATE
+      );
+    Serial.println("  -Characteristic Move Sensor State created");
 
     // cria caracteristica Assault Detector
-    pAssaultDetectorStateCharacteristic = pAlarmSystemService->createCharacteristic(
-      UUID_ASSAULT_DETECTOR_STATE_CHARACTERISTIC,
-      BLECharacteristic:: PROPERTY_READ |
-      BLECharacteristic:: PROPERTY_WRITE |
-      BLECharacteristic:: PROPERTY_NOTIFY |
-      BLECharacteristic:: PROPERTY_INDICATE);
-    Serial.println("  -Characteristic Assault Detector State created");
+    // pAssaultDetectorStateCharacteristic = pAlarmSystemService->createCharacteristic(
+    //   UUID_ASSAULT_DETECTOR_STATE_CHARACTERISTIC,
+    //   BLECharacteristic:: PROPERTY_READ |
+    //   BLECharacteristic:: PROPERTY_WRITE 
+    //   // BLECharacteristic:: PROPERTY_NOTIFY |
+    //   // BLECharacteristic:: PROPERTY_INDICATE
+    //   );
+    // Serial.println("  -Characteristic Assault Detector State created");
 
     // cria caracteristica Blink para opção dos piscas
     pBlinkCharacteristic = pAlarmSystemService->createCharacteristic(
       UUID_BLINK_STATE_CHARACTERISTIC,
       BLECharacteristic:: PROPERTY_READ |
-      BLECharacteristic:: PROPERTY_WRITE |
-      BLECharacteristic:: PROPERTY_NOTIFY |
-      BLECharacteristic:: PROPERTY_INDICATE);
+      BLECharacteristic:: PROPERTY_WRITE 
+      // BLECharacteristic:: PROPERTY_NOTIFY |
+      // BLECharacteristic:: PROPERTY_INDICATE
+      );
     Serial.println("  -Characteristic Blinkers State created");
 
     // cria caracteristica Siren para opção da buzina
     pSirenCharacteristic = pAlarmSystemService->createCharacteristic(
       UUID_SIREN_STATE_CHARACTERISTIC,
       BLECharacteristic:: PROPERTY_READ |
-      BLECharacteristic:: PROPERTY_WRITE |
-      BLECharacteristic:: PROPERTY_NOTIFY |
-      BLECharacteristic:: PROPERTY_INDICATE);
+      BLECharacteristic:: PROPERTY_WRITE 
+      // BLECharacteristic:: PROPERTY_NOTIFY |
+      // BLECharacteristic:: PROPERTY_INDICATE
+      );
     Serial.println("  -Characteristic Siren State created");
     /**
      * Cria serviço ALARM SYSTEM e adiciona suas características
@@ -411,30 +417,32 @@ void vServerBLE(void* pvParameters){
     pDeviceNameCharacteristic = pSettingsService->createCharacteristic(
       UUID_DEVICE_NAME_CHARACTERISTIC,    
       BLECharacteristic:: PROPERTY_READ |
-      BLECharacteristic:: PROPERTY_WRITE |
-      BLECharacteristic:: PROPERTY_NOTIFY |
-      BLECharacteristic:: PROPERTY_INDICATE);
+      BLECharacteristic:: PROPERTY_WRITE 
+      // BLECharacteristic:: PROPERTY_NOTIFY |
+      // BLECharacteristic:: PROPERTY_INDICATE
+      );
     Serial.println("  -Characteristic Device Name created");
 
     // cria caracteristica PassKey para alterar o pin estático 123456 posteriormente
     pPassKeyCharacteristic = pSettingsService->createCharacteristic(
       UUID_PASS_KEY_CHARACTERISTIC,    
       BLECharacteristic:: PROPERTY_READ |
-      BLECharacteristic:: PROPERTY_WRITE |
-      BLECharacteristic:: PROPERTY_NOTIFY |
-      BLECharacteristic:: PROPERTY_INDICATE);
+      BLECharacteristic:: PROPERTY_WRITE 
+      // BLECharacteristic:: PROPERTY_NOTIFY |
+      // BLECharacteristic:: PROPERTY_INDICATE
+      );
   Serial.println("  -Characteristic PassKey created");
     /**
      *  Adiciona o descriptor 2902 para notificações e indicações das caracteristicas
      */
-    pGeneralStateCharacteristic->addDescriptor(new BLE2902()); 
-    pADXL345StateCharacteristic->addDescriptor(new BLE2902());
-    pAssaultDetectorStateCharacteristic->addDescriptor(new BLE2902());
-    pBlinkCharacteristic->addDescriptor(new BLE2902());
-    pSirenCharacteristic->addDescriptor(new BLE2902());
-    pDeviceNameCharacteristic->addDescriptor(new BLE2902());
-    pPassKeyCharacteristic->addDescriptor(new BLE2902());
-    Serial.println("Descriptors 2902 added to characteristics"); 
+    // pGeneralStateCharacteristic->addDescriptor(new BLE2902()); 
+    // pADXL345StateCharacteristic->addDescriptor(new BLE2902());
+    // pAssaultDetectorStateCharacteristic->addDescriptor(new BLE2902());
+    // pBlinkCharacteristic->addDescriptor(new BLE2902());
+    // pSirenCharacteristic->addDescriptor(new BLE2902());
+    // pDeviceNameCharacteristic->addDescriptor(new BLE2902());
+    // pPassKeyCharacteristic->addDescriptor(new BLE2902());
+    // Serial.println("Descriptors 2902 added to characteristics"); 
 
     /**
      * cadastra callbacks para eventos ocorridos ao ter os vaolores das caracteristicas lidas ou escritas
