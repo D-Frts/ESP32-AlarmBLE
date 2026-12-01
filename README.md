@@ -253,7 +253,9 @@ The repository should therefore be treated as a record of the implemented develo
 
 ## Related Project
 
-**AlarmBLE** — Companion application developed with .NET MAUI for interacting with the ESP32 alarm system.
+**AlarmBLE** — Companion application developed with .NET MAUI, providing the user interface for monitoring and controlling the embedded alarm system through Bluetooth Low Energy.
+
+[View AlarmBLE Repository](https://github.com/D-Frts/AlarmBle)
 
 ## License
 
